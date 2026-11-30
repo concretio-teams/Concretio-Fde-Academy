@@ -599,3 +599,18 @@ html, body { max-width: 100%; overflow-x: clip; }
 .tlhs { color: var(--accent-ink) !important; font-weight: 600; }
 
 .onbbackbtn { margin-bottom: 14px; }
+
+/* Admin cohort: filters, sortable headers, status chips, module heat, row detail */
+.admbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.admbar input[type='text'] { width: 230px; }
+.admbar select { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px; font: inherit; }
+.admspacer { flex: 1; }
+.admchips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.admchip { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: .88rem; cursor: pointer; }
+.admchip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.admsort { border: 0; background: transparent; padding: 0; font: inherit; font-weight: 700; color: inherit; cursor: pointer; text-align: left; }
+.admrow { cursor: pointer; }
+.admrow:hover { background: var(--surface2); }
+.admheat { background: linear-gradient(to right, var(--accent-soft) var(--v), transparent var(--v)); }
+.admdetail td { background: var(--surface2); padding: 10px 14px; }
+.admdetailgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; }
