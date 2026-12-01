@@ -36,7 +36,7 @@ Without `DATABASE_URL` the API stores accounts in `.data/db.json`. That is for l
 | `JWT_SECRET` | production | 16+ random characters, signs login cookies. Generate: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
 | `DATABASE_URL` | production | Neon Postgres connection string (use the pooled one). Tables are created automatically. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | for sign in | From a Google Cloud OAuth client of type Web application. See "Google sign in" below. |
-| `APP_URL` | for sign in | Public address, for example `https://claude-code-academy.onrender.com`. Locally `http://localhost:5173`. |
+| `APP_URL` | for sign in | Public address, for example `https://concretio-fde-academy.fly.dev`. Locally `http://localhost:5173`. |
 | `ALLOWED_EMAIL_DOMAINS` | recommended | Comma separated, for example `concret.io`. Empty allows any Google account. |
 | `ADMIN_EMAILS` | no | Comma separated emails that can open the **Cohort** page (`#/admin`) and download progress as CSV. Empty means nobody. |
 | `PGSSL` | no | `disable` if your Postgres has no TLS |
@@ -48,8 +48,8 @@ See `.env.example`.
 1. Google Cloud Console, then APIs and Services, then Credentials, then Create credentials, then OAuth client ID, type **Web application**. If asked, set up the consent screen as **Internal** so only your Workspace can sign in.
 2. Add these **Authorised redirect URIs** (one per environment you use):
    - `http://localhost:5173/api/auth/google/callback` for local development
-   - `https://claude-code-academy.onrender.com/api/auth/google/callback` for production
-3. Put the Client ID and secret in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (Render Environment tab, or `.env` locally), and set `APP_URL` to the same address as the redirect URI without the path.
+   - `https://concretio-fde-academy.fly.dev/api/auth/google/callback` for production
+3. Put the Client ID and secret in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (`flyctl secrets set`, or `.env` locally), and set `APP_URL` to the same address as the redirect URI without the path.
 4. Open the app, go to Sign in, and choose **Continue with Google**.
 
 **People who already had a password account:** nothing changes for them. They keep signing in with their password, and can also use Google with the same email, which opens the same account with all their progress. Once an account has been used with Google, a different Google account with the same email is refused.
@@ -84,14 +84,14 @@ SRC_DATABASE_URL=... DST_DATABASE_URL=... node scripts/migrate-db.mjs --dry   # 
 SRC_DATABASE_URL=... DST_DATABASE_URL=... node scripts/migrate-db.mjs
 ```
 
-## Deploy on Render (app and API in one service)
+## Deploy on Fly.io (app and API in one service)
 
-1. Push this repo to GitHub and install the Render GitHub app on the organisation.
-2. Create the web service from `render.yaml` (Blueprint) or with the Render CLI. The database is Neon, so no Render database is needed.
-3. In the service Environment tab, set `DATABASE_URL` to the Neon pooled connection string, plus `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `ADMIN_EMAILS`. `JWT_SECRET` is generated for you and `APP_URL` is set in `render.yaml`.
-4. Check `https://<your-service>/api/health`: it should report `"storage":"postgres"`.
+Production runs on Fly (`concretio-fde-academy`). Every push to `main`, including a merged pull request, deploys automatically through `.github/workflows/deploy-fly.yml` using the `FLY_API_TOKEN` repository secret.
 
-Notes: free Render web services sleep when idle, so use a paid plan for anything long lived.
+1. Set the runtime config once: `flyctl secrets set -a concretio-fde-academy DATABASE_URL=... JWT_SECRET=... GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=... ADMIN_EMAILS=... ALLOWED_EMAIL_DOMAINS=concret.io APP_URL=https://concretio-fde-academy.fly.dev NODE_ENV=production`. The database is Neon.
+2. Check `https://concretio-fde-academy.fly.dev/api/health`: it should report `"storage":"postgres"`.
+
+Render is no longer used.
 
 ## Deploy on Vercel
 

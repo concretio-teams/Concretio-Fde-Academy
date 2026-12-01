@@ -1,4 +1,4 @@
-// Standalone server: serves the built app and the API. Used by Render (and `npm start`).
+// Standalone server: serves the built app and the API. Used by Fly (and `npm start`).
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
