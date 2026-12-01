@@ -14,7 +14,7 @@ export type SfLevel = 'associate' | 'fde' | 'senior';
 /** Ticked item of the Salesforce program. u is the last change, so unticking survives a merge. */
 export interface SfItemState { done: boolean; u: number }
 /** Answers to the first sign-in questions. They only shape recommendations; nothing is ever locked. */
-export interface Profile { goal: Goal | null; time: TimeBudget | null; done: boolean; at: number; sf: SfLevel | null; all: boolean /* show everything, including content hidden for this learner */ }
+export interface Profile { goal: Goal | null; time: TimeBudget | null; done: boolean; at: number; sf: SfLevel | null; all: boolean /* show everything, including content hidden for this learner */; share: boolean /* opt in to appear on the program wall */ }
 export interface ProgressData {
   theme: 'light' | 'dark';
   track: Track | null; // starting level picked on the Start page
@@ -34,7 +34,7 @@ export interface ProgressData {
 }
 
 export const emptyProgress = (theme: 'light' | 'dark' = 'light'): ProgressData => ({
-  theme, track: null, profile: { goal: null, time: null, done: false, at: 0, sf: null, all: false }, sf: {}, lessonsViewed: {}, lessonsManual: {}, quiz: {}, exercises: {}, assignments: {},
+  theme, track: null, profile: { goal: null, time: null, done: false, at: 0, sf: null, all: false, share: false }, sf: {}, lessonsViewed: {}, lessonsManual: {}, quiz: {}, exercises: {}, assignments: {},
   final: null, sfFinal: null, finalPractical: {}, finalPracticalAt: {}, days: [], history: [],
 });
 
@@ -42,7 +42,7 @@ const isObj = (v: unknown): v is Record<string, any> => typeof v === 'object' &&
 const union = (a: number[] = [], b: number[] = []) => [...new Set([...a, ...b])].sort((x, y) => x - y);
 
 function sanitizeProfile(v: unknown): Profile {
-  if (!isObj(v)) return { goal: null, time: null, done: false, at: 0, sf: null, all: false };
+  if (!isObj(v)) return { goal: null, time: null, done: false, at: 0, sf: null, all: false, share: false };
   return {
     goal: v.goal === 'basics' || v.goal === 'client' || v.goal === 'career' ? v.goal : null,
     time: v.time === 'light' || v.time === 'steady' || v.time === 'focused' ? v.time : null,
@@ -50,6 +50,7 @@ function sanitizeProfile(v: unknown): Profile {
     at: typeof v.at === 'number' && Number.isFinite(v.at) ? v.at : 0,
     sf: v.sf === 'associate' || v.sf === 'fde' || v.sf === 'senior' ? v.sf : null,
     all: v.all === true,
+    share: v.share === true,
   };
 }
 

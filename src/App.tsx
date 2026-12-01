@@ -14,6 +14,10 @@ import { Onboarding } from './pages/Onboarding';
 import { SetupPage } from './pages/Setup';
 import { TiersPage } from './pages/Tiers';
 import { SalesforcePage } from './pages/Salesforce';
+import { CertificatePage } from './pages/Certificate';
+import { WallPage } from './pages/Wall';
+import { Celebration } from './components/Celebration';
+import { startAcademyWatch } from './lib/academyMilestones';
 import { LoginPage } from './pages/Login';
 import { Dashboard, ProgressPage } from './pages/Overview';
 import { GlossaryPage, StartPage } from './pages/Start';
@@ -46,7 +50,7 @@ export function App() {
   progressRef.current = p;
 
   useEffect(() => { document.documentElement.dataset.theme = p.theme; }, [p.theme]);
-  useEffect(() => { void initAuth(); }, []);
+  useEffect(() => { void initAuth(); startAcademyWatch(); }, []);
   useEffect(() => setOpen(false), [now.join('/')]);
   useEffect(() => {
     if (auth.status !== 'user') setLoaded(false);
@@ -90,6 +94,8 @@ export function App() {
   else if (a === 'journey') page = <JourneyPage />;
   else if (a === 'tiers') page = <TiersPage tier={b} />;
   else if (a === 'salesforce') page = <SalesforcePage />;
+  else if (a === 'wall') page = <WallPage />;
+  else if (a === 'certificate') page = <CertificatePage level={b} />;
   else if (a === 'setup') page = <SetupPage />;
   else if (a === 'lesson' && b) page = <LessonPage key={b} id={b} scrollToQuiz={c === 'quiz'} />;
   else if (a === 'playground') page = <PlaygroundPage id={b} />;
@@ -121,6 +127,7 @@ export function App() {
       <TreeOverlay />
       {help && <ShortcutsHelp onClose={() => setHelp(false)} />}
       <ConceptDrawer />
+      <Celebration />
     </div>
   );
 }
