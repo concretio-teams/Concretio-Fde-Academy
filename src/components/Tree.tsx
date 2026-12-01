@@ -3,6 +3,8 @@ import { modules } from '../content';
 import { PART_NAMES, headStart, partProgress, treeStage } from '../lib/tree';
 import { useProgress } from '../lib/store';
 import { Button } from '../ui';
+import { levelMilestone, milestoneAt } from '../../shared/milestones';
+import { SF_LABEL } from '../lib/sfProgram';
 
 /* ------------------------------------------------------------------ open and close state */
 type Mode = 'intro' | 'view' | null;
@@ -288,6 +290,11 @@ export function TreeOverlay() {
           <p className="muted" style={{ margin: '4px 0 12px' }}>You start as a seed. Finishing lessons, quizzes and assignments{p.profile.sf ? ', and the Salesforce courses on your path,' : ''} grows the roots, then the trunk, the branches, the leaves and the fruit, until the tree is full grown. It lives in the sidebar, so you can come back to it any time.</p>
         )}
 
+        {m === 'view' && p.profile.sf && (
+          <div className="treelevels">
+            {(['associate', 'fde', 'senior'] as const).map((lv) => { const d = milestoneAt(p, levelMilestone(lv)) > 0; return <span key={lv} className={`treelevel ${d ? 'done' : ''}`}>{d ? '🏆' : '⚑'} {SF_LABEL[lv]}{d ? ' complete' : ''}</span>; })}
+          </div>
+        )}
         {m === 'view' && <ul className="treelegend">
           {PART_NAMES.map((name, i) => {
             const mod = modules.find((x) => x.number === i + 1);

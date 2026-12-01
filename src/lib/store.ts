@@ -3,6 +3,8 @@ import { useSyncExternalStore } from 'react';
 const KEY = 'cca-progress-v1';
 
 import { emptyProgress, sanitize, type AssignmentState, type FinalState, type Goal, type ProgressData, type SfLevel, type QuizResult, type TimeBudget, type Track } from '../../shared/progress';
+import { newMilestones } from '../../shared/milestones';
+import { celebrate } from './celebrate';
 export type { AssignmentState, FinalState, Goal, QuizResult, SfLevel, TimeBudget, Track };
 export type Progress = ProgressData;
 
@@ -51,7 +53,9 @@ export const actions = {
   setTheme(theme: 'light' | 'dark') { commit({ ...state, theme }); },
   setTrack(track: Track | null) { commit({ ...state, track }); },
   /** Save the answers from the first sign-in questions. Pass nulls to skip. */
-  setProfile(goal: Goal | null, time: TimeBudget | null, sf?: SfLevel | null) { commit({ ...state, profile: { goal, time, done: true, at: Date.now(), sf: sf === undefined ? state.profile.sf : sf, all: state.profile.all } }); },
+  setProfile(goal: Goal | null, time: TimeBudget | null, sf?: SfLevel | null) { commit({ ...state, profile: { goal, time, done: true, at: Date.now(), sf: sf === undefined ? state.profile.sf : sf, all: state.profile.all, share: state.profile.share } }); },
+  /** Opt in or out of the program wall. Only a name and milestones are shown, and only when this is on. */
+  setShare(share: boolean) { commit({ ...state, profile: { ...state.profile, share, at: Date.now() } }); },
   /** Show everything (hidden modules, or the Salesforce program) instead of only the learner's own path. */
   setShowAll(all: boolean) { commit({ ...state, profile: { ...state.profile, all, at: Date.now() } }); },
   /** Pick (or clear) the level on the Salesforce FDE program. Only shapes what we show; nothing is locked. */
@@ -59,7 +63,9 @@ export const actions = {
   /** Tick or untick one item of the Salesforce FDE program. */
   toggleSf(id: string, title: string) {
     const done = !state.sf[id]?.done;
+    const before = state;
     commit({ ...state, sf: { ...state.sf, [id]: { done, u: Date.now() } } }, done ? `Completed on the Salesforce path: ${title}` : undefined);
+    if (done) celebrate(newMilestones(before, state)); // only a tick the learner just made, never data loaded from the account
   },
   viewLesson(id: string, title: string) {
     const first = !state.lessonsViewed[id];

@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { randomUUID } from 'node:crypto';
+import { DAY1_ASSIGNMENT, earnedMilestones, levelPct, reachedLevel } from '../shared/milestones.js';
 import { mergeProgress, sanitize } from '../shared/progress.js';
 import { googleConfigured, newPkce, randomToken, realGoogle, type GoogleClient } from './google.js';
 import { getStore, type UserRecord } from './store.js';
@@ -215,6 +216,25 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
     if (!me || !isAdmin(me)) return res.status(403).json({ error: 'Admins only' });
     const rows = await store.listAll();
     res.json({ learners: rows.map((r) => ({ id: r.user.id, name: r.user.name, email: r.user.email, joined: r.user.createdAt, updatedAt: r.progress?.updatedAt ?? 0, data: r.progress?.data ?? null })) });
+  }));
+
+  // The program wall: only learners who opted in, and only a name, their level and their milestones. Never an email or any other progress.
+  app.get('/api/wall', requireUser, wrap(async (req, res) => {
+    const rows = await (await getStore()).listAll();
+    const learners = rows.flatMap((r) => {
+      if (!r.progress) return [];
+      const p = sanitize(r.progress.data);
+      if (!p.profile.share) return [];
+      const earned = earnedMilestones(p);
+      return [{
+        id: r.user.id, name: r.user.name, me: r.user.id === req.userId, program: p.profile.sf ? 'sf' : 'academy',
+        academy: { final: !!p.final?.passed, day1: !!p.assignments[DAY1_ASSIGNMENT]?.done, assignments: Object.values(p.assignments).filter((a) => a.done).length, exercises: Object.values(p.exercises).filter((e) => e.done).length },
+        level: reachedLevel(p), pct: { associate: levelPct(p, 'associate'), fde: levelPct(p, 'fde'), senior: levelPct(p, 'senior') },
+        recent: earned.slice(-3).reverse().map((e) => ({ id: e.def.id, title: e.def.title, at: e.at })),
+        count: earned.length, at: earned.length ? earned[earned.length - 1].at : (p.final?.at ?? 0),
+      }];
+    });
+    res.json({ learners });
   }));
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));

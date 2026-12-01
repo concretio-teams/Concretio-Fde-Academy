@@ -6,6 +6,8 @@ import { SF_PATH, nextSfItem, sfItemMap } from '../lib/sfPath';
 import type { Module } from '../content/types';
 import { useProgress, type Progress as P } from '../lib/store';
 import { Badge, PageHead, Progress } from '../ui';
+import { levelMilestone, levelPct, milestoneAt } from '../../shared/milestones';
+import type { SfLevel } from '../../shared/progress';
 
 const allLessonsCount = allLessons.length;
 const allAssignmentsCount = allAssignments.length;
@@ -39,13 +41,26 @@ export function JourneyPage() {
   const nextSf = level ? nextSfItem(p) : null;
   const inPath = new Set(level ? SF_PATH.flatMap((st) => (st.t === 'm' ? [st.n] : [])) : []);
 
+  // A flag at the end of each level: lit and linked to the certificate once every required Salesforce item of the level is done.
+  const checkpoint = (lv: SfLevel, label: string) => {
+    const done = milestoneAt(p, levelMilestone(lv)) > 0;
+    return (
+      <div key={'cp-' + lv} className={`jcheck ${done ? 'done' : ''}`}>
+        <span className="jflag" aria-hidden>{done ? '🏆' : '⚑'}</span>
+        <span className="jtext"><b>Checkpoint: {label}</b><small>{done ? 'All required Salesforce items done.' : `${levelPct(p, lv)}% of the required Salesforce items done.`}</small></span>
+        {done && <a className="btn sm primary" href={href('certificate', lv)}>Certificate</a>}
+      </div>
+    );
+  };
+
   const moduleBlock = (m: Module) => {
       const s = moduleStats(p, m);
       const unmet = unmetRequirements(p, m);
       const ex = allExercises.filter((x) => x.module.id === m.id);
       const hasHere = m.lessons.some((l) => here(`#/lesson/${l.id}`)) || ex.some((x) => here(`#/playground/${x.exercise.id}`)) || m.assignments.some((a) => here(`#/assignments/${a.id}`));
       return (
-        <details key={m.id} className={`jmodule ${s.complete ? 'done' : hasHere ? 'here' : ''}`} open={hasHere || (s.started && !s.complete)}>
+        <div key={m.id}>
+        <details className={`jmodule ${s.complete ? 'done' : hasHere ? 'here' : ''}`} open={hasHere || (s.started && !s.complete)}>
           <summary>
             <span className="jdot big" aria-hidden>{s.complete ? '✓' : m.number}</span>
             <span className="jtext"><b>{m.title}</b>
@@ -67,6 +82,8 @@ export function JourneyPage() {
             ))}
           </div>
         </details>
+        {s.complete && <div className="jcheck done"><span className="jflag" aria-hidden>🏁</span><span className="jtext"><b>Module {m.number} complete</b><small>Every lesson, exercise and assignment done.</small></span></div>}
+        </div>
       );
   };
 
@@ -99,7 +116,10 @@ export function JourneyPage() {
         {level ? (
           <>
             {SF_PATH.map((st, i) => {
-              if (st.t === 'h') return <div key={i} className="jstage jsub">{st.title}{st.sub ? `, ${st.sub}` : ''}</div>;
+              if (st.t === 'h') {
+                const before = st.title.startsWith('FDE: Salesforce') ? checkpoint('associate', 'FDE Associate') : st.title.startsWith('Senior FDE: Salesforce') ? checkpoint('fde', 'FDE') : null;
+                return <div key={i}>{before}<div className="jstage jsub">{st.title}{st.sub ? `, ${st.sub}` : ''}</div></div>;
+              }
               if (st.t === 'm') { const m = modules.find((x) => x.number === st.n); return m ? moduleBlock(m) : null; }
               return (
                 <div key={i} className="jkids" style={{ marginLeft: 0 }}>
@@ -110,6 +130,7 @@ export function JourneyPage() {
                 </div>
               );
             })}
+            {checkpoint('senior', 'Senior FDE')}
             {p.profile.all && (
               <>
                 <div className="jstage">Other academy modules (not in your path)</div>
