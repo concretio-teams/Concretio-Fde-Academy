@@ -611,7 +611,28 @@ html, body { max-width: 100%; overflow-x: clip; }
 .admsort { border: 0; background: transparent; padding: 0; font: inherit; font-weight: 700; color: inherit; cursor: pointer; text-align: left; }
 .admrow { cursor: pointer; }
 .admrow:hover { background: var(--surface2); }
-.admheat { background: linear-gradient(to right, var(--accent-soft) var(--v), transparent var(--v)); }
+/* Cohort table: one-line cells, centred vertically, sticky learner column, module bars */
+.admtable th, .admtable td { vertical-align: middle; white-space: nowrap; }
+.admtable th { padding-top: 12px; padding-bottom: 12px; }
+.admtable th:first-child, .admtable td:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); box-shadow: 1px 0 0 var(--border); }
+.admtable th:first-child { background: var(--surface2); z-index: 2; }
+.admtable tr.admrow:hover td:first-child { background: var(--surface2); }
+.admtable .admdetail td:first-child { position: static; box-shadow: none; }
+.admtable .admdetail td { white-space: normal; }
+.admheat { position: relative; text-align: center; min-width: 64px; padding-bottom: 18px !important; }
+.admheat::before { content: ''; position: absolute; left: 12px; right: 12px; bottom: 8px; height: 4px; border-radius: 99px; background: var(--surface2); }
+.admheat::after { content: ''; position: absolute; left: 12px; bottom: 8px; height: 4px; border-radius: 99px; background: var(--accent); width: calc((100% - 24px) * var(--p, 0)); transform-origin: left; animation: adm-grow .7s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i, 0) * 40ms + 150ms); }
+.admchev { display: inline-block; transition: transform .2s ease; }
+.admchev.open { transform: rotate(90deg); }
+.admrow { animation: adm-rise .4s ease both; animation-delay: calc(var(--i, 0) * 35ms); transition: background .15s; }
+.admtable .progress > i { animation: adm-grow .8s cubic-bezier(.2, .8, .2, 1) both; transform-origin: left; animation-delay: calc(var(--i, 0) * 40ms + 100ms); }
+.admdetail { animation: adm-rise .25s ease both; }
+.admchip { transition: background .15s, border-color .15s, transform .1s; }
+.admchip:active { transform: scale(.95); }
+.stat b { display: inline-block; animation: adm-rise .45s ease both; }
+@keyframes adm-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes adm-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) { .admrow, .admdetail, .admheat::after, .admtable .progress > i, .stat b { animation: none; } .admchev, .admchip { transition: none; } }
 .admdetail td { background: var(--surface2); padding: 10px 14px; }
 .admdetailgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; }
 

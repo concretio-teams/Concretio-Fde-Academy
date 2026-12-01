@@ -162,7 +162,7 @@ export function AdminPage() {
         <Card><p style={{ margin: 0 }}>No learners match these filters. <button type="button" className="admsort" onClick={clear}>Clear filters</button></p></Card>
       ) : (
         <div style={{ overflowX: 'auto' }}>
-          <table className="tbl" style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <table className="tbl admtable" style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr style={{ textAlign: 'left' }}>
                 <Th k="name">Learner</Th><Th k="path">Path</Th><Th k="pct">Overall</Th><Th k="sf">Salesforce</Th><Th k="day1">Day 1</Th><Th k="final">Final</Th>
@@ -171,11 +171,11 @@ export function AdminPage() {
               </tr>
             </thead>
             <tbody>
-              {shown.map((r) => (
+              {shown.map((r, ri) => (
                 <Fragment key={r.id}>
-                  <tr className="admrow" style={{ borderTop: '1px solid var(--border)' }} onClick={() => toggle(r.id)}>
+                  <tr className="admrow" style={{ borderTop: '1px solid var(--border)', ['--i' as string]: Math.min(ri, 14) }} onClick={() => toggle(r.id)}>
                     <td>
-                      <button type="button" className="admsort" aria-expanded={open.has(r.id)} aria-label={`${open.has(r.id) ? 'Hide' : 'Show'} detail for ${r.name}`} onClick={(e) => { e.stopPropagation(); toggle(r.id); }}>{open.has(r.id) ? '▾' : '▸'}</button>{' '}
+                      <button type="button" className="admsort" aria-expanded={open.has(r.id)} aria-label={`${open.has(r.id) ? 'Hide' : 'Show'} detail for ${r.name}`} onClick={(e) => { e.stopPropagation(); toggle(r.id); }}><span className={`admchev${open.has(r.id) ? ' open' : ''}`} aria-hidden="true">▸</span></button>{' '}
                       <b>{r.name}</b>
                       {r.state === 'stalled' && <> <Badge tone="warn">Stalled</Badge></>}
                       <div className="small muted">{r.email}</div>
@@ -185,7 +185,7 @@ export function AdminPage() {
                     <td style={{ minWidth: 130 }}>{r.sf ? <><Progress value={r.sfPct} /> <span className="small">{r.sfDone} of {r.sfTotal}, {r.sfPct}%</span></> : <span className="small muted">Not on the program</span>}</td>
                     <td>{r.day1 ? <Badge tone="ok">Done</Badge> : <Badge>Open</Badge>}</td>
                     <td>{r.final ? <Badge tone="ok">Passed</Badge> : <Badge>Open</Badge>}</td>
-                    {r.mods.map((v, i) => <td key={i} className="small admheat" style={{ ['--v' as string]: `${v}%` }}>{v}%</td>)}
+                    {r.mods.map((v, i) => <td key={i} className="small admheat" style={{ ['--p' as string]: v / 100 }}>{v}%</td>)}
                     <td className="small muted" title={day(r.active)}>{ago(r.active)}</td>
                   </tr>
                   {open.has(r.id) && (
