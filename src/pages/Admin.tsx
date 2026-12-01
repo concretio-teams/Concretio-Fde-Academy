@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type KeyboardEvent as ReactKey } from 'react';
 import { modules } from '../content';
 import type { ProgressData } from '../../shared/progress';
 import { sanitize } from '../../shared/progress';
@@ -7,7 +7,7 @@ import { day1Done, moduleStats, overall } from '../lib/stats';
 import { SF_LEVELS } from '../lib/sfProgram';
 import { requiredSfItems } from '../lib/sfPath';
 import { sfLevelStats } from './Salesforce';
-import { Badge, Button, Card, PageHead, Progress } from '../ui';
+import { Badge, Button, PageHead, Progress } from '../ui';
 
 interface Learner { id: string; name: string; email: string; joined: number; updatedAt: number; data: ProgressData | null }
 
@@ -23,7 +23,18 @@ const ago = (t: number) => {
 type Path = 'all' | 'sf' | 'claude';
 type Status = 'all' | 'notstarted' | 'inprogress' | 'stalled' | 'finished';
 type Flag = 'all' | 'yes' | 'no';
-type SortKey = 'name' | 'path' | 'pct' | 'sf' | 'day1' | 'final' | 'active' | `m${number}`;
+type Recent = 'all' | 'day' | 'week' | 'older' | 'never';
+type SortKey = 'name' | 'pct' | 'sf' | 'cur' | 'active';
+
+const SORTS: { key: SortKey; label: string; dir: 1 | -1 }[] = [
+  { key: 'active', label: 'Last active, newest', dir: -1 },
+  { key: 'active', label: 'Last active, oldest', dir: 1 },
+  { key: 'pct', label: 'Overall, highest', dir: -1 },
+  { key: 'pct', label: 'Overall, lowest', dir: 1 },
+  { key: 'sf', label: 'Salesforce, highest', dir: -1 },
+  { key: 'cur', label: 'Furthest module first', dir: -1 },
+  { key: 'name', label: 'Name A to Z', dir: 1 },
+];
 
 export function AdminPage() {
   const auth = useAuth();
@@ -34,8 +45,12 @@ export function AdminPage() {
   const [status, setStatus] = useState<Status>('all');
   const [day1, setDay1] = useState<Flag>('all');
   const [fin, setFin] = useState<Flag>('all');
-  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'active', dir: -1 });
-  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [mod, setMod] = useState('all');
+  const [recent, setRecent] = useState<Recent>('all');
+  const [sortIx, setSortIx] = useState(0);
+  const [sel, setSel] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const sort = SORTS[sortIx];
 
   const load = () => {
     setErr('');
@@ -54,54 +69,65 @@ export function AdminPage() {
     const final = !!p.final?.passed;
     const stalled = o.pct > 0 && !final && (!l.updatedAt || Date.now() - l.updatedAt >= STALLED_DAYS * DAY);
     const state: Status = final ? 'finished' : o.pct === 0 ? 'notstarted' : stalled ? 'stalled' : 'inprogress';
+    const mods = modules.map((m) => moduleStats(p, m).pct);
+    const firstOpen = mods.findIndex((v) => v < 100);
     return {
       ...l, pct: o.pct, day1: day1Done(p), final, sf, sfDone, sfTotal: req.length, state,
       sfPct: req.length ? Math.round((sfDone / req.length) * 100) : 0,
       sfLevels: SF_LEVELS.map((lv) => sfLevelStats(p, lv).pct),
-      mods: modules.map((m) => moduleStats(p, m).pct),
+      mods, modsDone: mods.filter((v) => v === 100).length,
+      cur: firstOpen === -1 ? modules.length : firstOpen, // modules.length means all modules done
       active: l.updatedAt,
     };
   }), [rows]);
+  type Row = (typeof table)[number];
 
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
+    const now = Date.now();
     const list = table.filter((r) =>
       (!needle || r.name.toLowerCase().includes(needle) || r.email.toLowerCase().includes(needle)) &&
       (path === 'all' || (path === 'sf') === r.sf) &&
       (status === 'all' || r.state === status) &&
       (day1 === 'all' || (day1 === 'yes') === r.day1) &&
-      (fin === 'all' || (fin === 'yes') === r.final));
-    const val = (r: (typeof table)[number]): number | string => {
+      (fin === 'all' || (fin === 'yes') === r.final) &&
+      (mod === 'all' || r.cur === Number(mod)) &&
+      (recent === 'all' || (recent === 'never' ? !r.active : recent === 'day' ? r.active && now - r.active < DAY : recent === 'week' ? r.active && now - r.active < 7 * DAY : r.active && now - r.active >= 7 * DAY)));
+    const val = (r: Row): number | string => {
       switch (sort.key) {
         case 'name': return r.name.toLowerCase();
-        case 'path': return r.sf ? 1 : 0;
         case 'pct': return r.pct;
         case 'sf': return r.sf ? r.sfPct : -1;
-        case 'day1': return r.day1 ? 1 : 0;
-        case 'final': return r.final ? 1 : 0;
-        case 'active': return r.active;
-        default: return r.mods[Number(sort.key.slice(1))] ?? 0;
+        case 'cur': return r.cur * 1000 + r.pct;
+        default: return r.active;
       }
     };
     return [...list].sort((a, b) => {
       const x = val(a), y = val(b);
       return (x < y ? -1 : x > y ? 1 : a.name.localeCompare(b.name)) * sort.dir;
     });
-  }, [table, q, path, status, day1, fin, sort]);
+  }, [table, q, path, status, day1, fin, mod, recent, sort]);
+
+  const selIx = sel ? shown.findIndex((r) => r.id === sel) : -1;
+  const cur = selIx >= 0 ? shown[selIx] : null;
+  useEffect(() => {
+    if (!sel) return;
+    const k = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSel(null);
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { e.preventDefault(); const n = shown[Math.min(selIx + 1, shown.length - 1)]; if (n) setSel(n.id); }
+      else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); const n = shown[Math.max(selIx - 1, 0)]; if (n) setSel(n.id); }
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [sel, selIx, shown]);
+  useEffect(() => { setCopied(false); }, [sel]);
 
   if (auth.status !== 'user') return <PageHead title="Cohort progress">Sign in with an admin account to see this page.</PageHead>;
   if (err) return <PageHead title="Cohort progress">{err === 'Admins only' ? 'Your account is not an admin. Ask for your email to be added to ADMIN_EMAILS.' : err}</PageHead>;
   if (!rows) return <PageHead title="Cohort progress">Loading...</PageHead>;
 
-  const anyFilter = !!q || path !== 'all' || status !== 'all' || day1 !== 'all' || fin !== 'all';
-  const clear = () => { setQ(''); setPath('all'); setStatus('all'); setDay1('all'); setFin('all'); };
-  const sortBy = (key: SortKey) => setSort((s) => (s.key === key ? { key, dir: (-s.dir) as 1 | -1 } : { key, dir: key === 'name' ? 1 : -1 }));
-  const toggle = (id: string) => setOpen((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const Th = ({ k, children }: { k: SortKey; children: ReactNode }) => (
-    <th aria-sort={sort.key === k ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'}>
-      <button type="button" className="admsort" onClick={() => sortBy(k)}>{children}{sort.key === k ? (sort.dir === 1 ? ' ▲' : ' ▼') : ''}</button>
-    </th>
-  );
+  const anyFilter = !!q || path !== 'all' || status !== 'all' || day1 !== 'all' || fin !== 'all' || mod !== 'all' || recent !== 'all';
+  const clear = () => { setQ(''); setPath('all'); setStatus('all'); setDay1('all'); setFin('all'); setMod('all'); setRecent('all'); };
 
   const csv = () => {
     const head = ['name', 'email', 'joined', 'last_active', 'path', 'status', 'overall_pct', 'day1_proof', 'final_passed', 'sf_items_done', 'sf_items_total', 'sf_pct', ...SF_LEVELS.map((lv) => `sf_${lv.id}_pct`), ...modules.map((m) => `m${m.number}_pct`)];
@@ -120,15 +146,21 @@ export function AdminPage() {
   const chip = (label: string, s: Status) => (
     <button type="button" className={`admchip${status === s ? ' on' : ''}`} onClick={() => setStatus(status === s ? 'all' : s)}>{label} <b>{count(s)}</b></button>
   );
+  const nowOn = (r: Row) => (r.cur >= modules.length ? 'All done' : `M${modules[r.cur].number}`);
+  const copy = (t: string) => { navigator.clipboard?.writeText(t).then(() => setCopied(true)).catch(() => undefined); };
+  const keyOpen = (id: string) => (e: ReactKey<HTMLTableRowElement>) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSel(id); } };
 
   return (
-    <>
-      <PageHead kicker="Admin" title="Cohort progress">Find a learner, filter by program and status, sort any column, and open a row for the detail.</PageHead>
+    <div className="admwide">
+      <PageHead kicker="Admin" title="Cohort progress">Search and filter learners, see where each one is at a glance, and click a row for the full detail.</PageHead>
 
-      <div className="grid c3" style={{ marginBottom: 16 }}>
-        <Card><b>{shown.length !== table.length ? 'Learners shown' : 'Learners'}</b><p className="stat"><b>{shown.length}</b>{shown.length !== table.length && <span className="small muted"> of {table.length}</span>} <span className="small muted">average progress {avg}%</span></p></Card>
-        <Card><b>On the Salesforce FDE program</b><p className="stat"><b>{sfRows.length}</b> <span className="small muted">average Salesforce progress {sfAvg}%</span></p></Card>
-        <Card><b>Day 1 proof done</b><p className="stat"><b>{shown.filter((r) => r.day1).length}</b> <span className="small muted">final passed {shown.filter((r) => r.final).length}</span></p></Card>
+      <div className="admtiles">
+        <div className="admtile"><span>{shown.length !== table.length ? 'Showing' : 'Learners'}</span><b>{shown.length}{shown.length !== table.length && <small> of {table.length}</small>}</b></div>
+        <div className="admtile"><span>Average progress</span><b>{avg}%</b></div>
+        <div className="admtile"><span>Salesforce FDE</span><b>{sfRows.length}<small> avg {sfAvg}%</small></b></div>
+        <div className="admtile"><span>Day 1 proof done</span><b>{shown.filter((r) => r.day1).length}</b></div>
+        <div className="admtile"><span>Final passed</span><b>{shown.filter((r) => r.final).length}</b></div>
+        <div className={`admtile${shown.some((r) => r.state === 'stalled') ? ' warn' : ''}`}><span>Stalled {STALLED_DAYS}+ days</span><b>{shown.filter((r) => r.state === 'stalled').length}</b></div>
       </div>
 
       <div className="admchips">
@@ -143,8 +175,16 @@ export function AdminPage() {
         <select value={path} onChange={(e) => setPath(e.target.value as Path)} aria-label="Program">
           <option value="all">All programs</option><option value="sf">Salesforce FDE</option><option value="claude">Claude academy only</option>
         </select>
+        <select value={mod} onChange={(e) => setMod(e.target.value)} aria-label="Currently on module">
+          <option value="all">Any module</option>
+          {modules.map((m, i) => <option key={m.id} value={i}>Now on M{m.number}</option>)}
+          <option value={modules.length}>Finished all modules</option>
+        </select>
         <select value={status} onChange={(e) => setStatus(e.target.value as Status)} aria-label="Status">
           <option value="all">Any status</option><option value="notstarted">Not started</option><option value="inprogress">In progress</option><option value="stalled">Stalled {STALLED_DAYS}+ days</option><option value="finished">Finished</option>
+        </select>
+        <select value={recent} onChange={(e) => setRecent(e.target.value as Recent)} aria-label="Last active">
+          <option value="all">Active: any time</option><option value="day">Last 24 hours</option><option value="week">Last 7 days</option><option value="older">Over 7 days ago</option><option value="never">Never</option>
         </select>
         <select value={day1} onChange={(e) => setDay1(e.target.value as Flag)} aria-label="Day 1 proof">
           <option value="all">Day 1: any</option><option value="yes">Day 1 done</option><option value="no">Day 1 open</option>
@@ -154,63 +194,92 @@ export function AdminPage() {
         </select>
         {anyFilter && <Button variant="ghost" size="sm" onClick={clear}>Clear filters</Button>}
         <span className="admspacer" />
+        <select value={sortIx} onChange={(e) => setSortIx(Number(e.target.value))} aria-label="Sort by">
+          {SORTS.map((s, i) => <option key={s.label} value={i}>Sort: {s.label}</option>)}
+        </select>
         <Button size="sm" variant="ghost" onClick={load}>Refresh</Button>
         <Button size="sm" onClick={csv}>Download CSV ({shown.length})</Button>
       </div>
 
       {shown.length === 0 ? (
-        <Card><p style={{ margin: 0 }}>No learners match these filters. <button type="button" className="admsort" onClick={clear}>Clear filters</button></p></Card>
+        <div className="admempty">No learners match these filters. <button type="button" className="admlink" onClick={clear}>Clear filters</button></div>
       ) : (
-        <div style={{ overflowX: 'auto' }}>
-          <table className="tbl admtable" style={{ width: '100%', borderCollapse: 'collapse' }}>
+        <div className="admtablewrap">
+          <table className="admtable">
             <thead>
-              <tr style={{ textAlign: 'left' }}>
-                <Th k="name">Learner</Th><Th k="path">Path</Th><Th k="pct">Overall</Th><Th k="sf">Salesforce</Th><Th k="day1">Day 1</Th><Th k="final">Final</Th>
-                {modules.map((m, i) => <Th key={m.id} k={`m${i}`}>M{m.number}</Th>)}
-                <Th k="active">Last active</Th>
+              <tr>
+                <th>Learner</th><th>Overall</th><th>Salesforce</th><th>Milestones</th><th>Modules</th><th>Now on</th><th>Last active</th>
               </tr>
             </thead>
             <tbody>
               {shown.map((r, ri) => (
-                <Fragment key={r.id}>
-                  <tr className="admrow" style={{ borderTop: '1px solid var(--border)', ['--i' as string]: Math.min(ri, 14) }} onClick={() => toggle(r.id)}>
-                    <td>
-                      <button type="button" className="admsort" aria-expanded={open.has(r.id)} aria-label={`${open.has(r.id) ? 'Hide' : 'Show'} detail for ${r.name}`} onClick={(e) => { e.stopPropagation(); toggle(r.id); }}><span className={`admchev${open.has(r.id) ? ' open' : ''}`} aria-hidden="true">▸</span></button>{' '}
-                      <b>{r.name}</b>
-                      {r.state === 'stalled' && <> <Badge tone="warn">Stalled</Badge></>}
-                      <div className="small muted">{r.email}</div>
-                    </td>
-                    <td>{r.sf ? <Badge tone="ok">Salesforce FDE</Badge> : <Badge>Claude academy</Badge>}</td>
-                    <td style={{ minWidth: 110 }}><Progress value={r.pct} /> <span className="small">{r.pct}%</span></td>
-                    <td style={{ minWidth: 130 }}>{r.sf ? <><Progress value={r.sfPct} /> <span className="small">{r.sfDone} of {r.sfTotal}, {r.sfPct}%</span></> : <span className="small muted">Not on the program</span>}</td>
-                    <td>{r.day1 ? <Badge tone="ok">Done</Badge> : <Badge>Open</Badge>}</td>
-                    <td>{r.final ? <Badge tone="ok">Passed</Badge> : <Badge>Open</Badge>}</td>
-                    {r.mods.map((v, i) => <td key={i} className="small admheat" style={{ ['--p' as string]: v / 100 }}>{v}%</td>)}
-                    <td className="small muted" title={day(r.active)}>{ago(r.active)}</td>
-                  </tr>
-                  {open.has(r.id) && (
-                    <tr className="admdetail">
-                      <td colSpan={7 + modules.length}>
-                        <div className="admdetailgrid">
-                          <div><b>Joined</b><div className="small">{day(r.joined)}</div><b>Last active</b><div className="small">{day(r.active)} ({ago(r.active)})</div></div>
-                          <div>
-                            <b>Salesforce levels</b>
-                            {r.sf ? SF_LEVELS.map((lv, i) => <div key={lv.id} className="small">{lv.title}: {r.sfLevels[i]}%</div>) : <div className="small muted">Not on the program</div>}
-                          </div>
-                          <div>
-                            <b>Modules</b>
-                            <div className="small">{modules.map((m, i) => <span key={m.id} style={{ marginRight: 10 }}>M{m.number} {r.mods[i]}%</span>)}</div>
-                          </div>
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                </Fragment>
+                <tr key={r.id} className={`admrow${sel === r.id ? ' sel' : ''}`} tabIndex={0} onClick={() => setSel(r.id)} onKeyDown={keyOpen(r.id)} style={{ ['--i' as string]: Math.min(ri, 14) }} aria-label={`Open detail for ${r.name}`}>
+                  <td className="admwho">
+                    <b>{r.name}</b>
+                    <span className="small muted">{r.email}</span>
+                    <span className="admtags">{r.sf ? <Badge tone="ok">Salesforce FDE</Badge> : <Badge>Claude academy</Badge>}{r.state === 'stalled' && <Badge tone="warn">Stalled</Badge>}{r.state === 'finished' && <Badge tone="ok">Finished</Badge>}</span>
+                  </td>
+                  <td className="admpct"><Progress value={r.pct} /><span className="small">{r.pct}%</span></td>
+                  <td className="admpct">{r.sf ? <><Progress value={r.sfPct} /><span className="small">{r.sfDone} of {r.sfTotal}, {r.sfPct}%</span></> : <span className="small muted">Not on the program</span>}</td>
+                  <td className="admmile">
+                    <span className={`admdot${r.day1 ? ' on' : ''}`} title={r.day1 ? 'Day 1 proof done' : 'Day 1 proof open'}>Day 1</span>
+                    <span className={`admdot${r.final ? ' on' : ''}`} title={r.final ? 'Final passed' : 'Final open'}>Final</span>
+                  </td>
+                  <td>
+                    <span className="admstrip">{r.mods.map((v, i) => <i key={i} className={v === 100 ? 'full' : ''} style={{ ['--pc' as string]: `${v}%` }} title={`M${modules[i].number} ${modules[i].title}: ${v}%`} />)}</span>
+                    <span className="small muted admstripn">{r.modsDone} of {modules.length} done</span>
+                  </td>
+                  <td className="small">{nowOn(r)}</td>
+                  <td className="small muted" title={day(r.active)}>{ago(r.active)}</td>
+                </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
-    </>
+
+      {cur && (
+        <>
+          <div className="admscrim" onClick={() => setSel(null)} />
+          <aside className="admdrawer" role="dialog" aria-label={`Detail for ${cur.name}`}>
+            <div className="admdhead">
+              <div>
+                <h2>{cur.name}</h2>
+                <div className="small muted">{cur.email}</div>
+                <div className="admtags">{cur.sf ? <Badge tone="ok">Salesforce FDE</Badge> : <Badge>Claude academy</Badge>}{cur.state === 'stalled' && <Badge tone="warn">Stalled</Badge>}{cur.state === 'finished' && <Badge tone="ok">Finished</Badge>}{cur.state === 'notstarted' && <Badge>Not started</Badge>}</div>
+              </div>
+              <button type="button" className="iconbtn" onClick={() => setSel(null)} aria-label="Close detail">✕</button>
+            </div>
+            <div className="admdbody">
+              <div className="admdgrid">
+                <div><span className="small muted">Overall</span><b>{cur.pct}%</b></div>
+                <div><span className="small muted">Now on</span><b>{nowOn(cur)}</b></div>
+                <div><span className="small muted">Day 1 proof</span><b>{cur.day1 ? 'Done' : 'Open'}</b></div>
+                <div><span className="small muted">Final</span><b>{cur.final ? 'Passed' : 'Open'}</b></div>
+                <div><span className="small muted">Joined</span><b>{day(cur.joined)}</b></div>
+                <div><span className="small muted">Last active</span><b>{ago(cur.active)}</b></div>
+              </div>
+              <h3>Modules</h3>
+              {modules.map((m, i) => (
+                <div key={m.id} className="admmrow"><span className="small">M{m.number} {m.title}</span><Progress value={cur.mods[i]} tone={cur.mods[i] === 100 ? 'ok' : undefined} /><span className="small">{cur.mods[i]}%</span></div>
+              ))}
+              <h3>Salesforce program</h3>
+              {cur.sf ? (
+                <>
+                  <div className="admmrow"><span className="small"><b>Required items</b></span><Progress value={cur.sfPct} /><span className="small">{cur.sfDone} of {cur.sfTotal}</span></div>
+                  {SF_LEVELS.map((lv, i) => <div key={lv.id} className="admmrow"><span className="small">{lv.title}</span><Progress value={cur.sfLevels[i]} tone={cur.sfLevels[i] === 100 ? 'ok' : undefined} /><span className="small">{cur.sfLevels[i]}%</span></div>)}
+                </>
+              ) : <p className="small muted">Not on the Salesforce program.</p>}
+            </div>
+            <div className="admdfoot">
+              <Button size="sm" variant="ghost" onClick={() => copy(cur.email)}>{copied ? 'Copied' : 'Copy email'}</Button>
+              <span className="admspacer" />
+              <Button size="sm" variant="ghost" disabled={selIx <= 0} onClick={() => setSel(shown[selIx - 1].id)}>Previous</Button>
+              <Button size="sm" variant="ghost" disabled={selIx >= shown.length - 1} onClick={() => setSel(shown[selIx + 1].id)}>Next</Button>
+            </div>
+          </aside>
+        </>
+      )}
+    </div>
   );
 }
