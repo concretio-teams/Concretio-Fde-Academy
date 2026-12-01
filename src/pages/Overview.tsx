@@ -10,7 +10,7 @@ import { SalesforceCard } from './Salesforce';
 import { Badge, Button, Card, LinkButton, PageHead, Progress, Ring } from '../ui';
 import { LevelPicker } from './Start';
 
-function achievements(p: P) {
+export function achievements(p: P) {
   const solvedSec = allExercises.filter((e) => e.exercise.category === 'security' && p.exercises[e.exercise.id]?.done).length;
   const perfect = Object.values(p.quiz).some((q) => q.best === q.total && q.total > 0);
   const st = streak(p.days);
@@ -169,7 +169,10 @@ export function Dashboard() {
       </div>
       {plan ? <PlanSection plan={plan} p={p} /> : <><h2>Your modules</h2><ModuleCards mods={modules} p={p} /></>}
       {rules}
-      <h2>Achievements</h2>
+      <div className="row spread" style={{ alignItems: 'baseline' }}>
+        <h2 style={{ margin: '16px 0 8px' }}>Achievements</h2>
+        {p.final?.passed && <a className="btn sm primary" href={href('certificate', 'final')}>View your certificate</a>}
+      </div>
       <div className="grid c4">
         {ach.map((a) => (
           <Card key={a.id} className={a.got ? '' : 'lock'}>

@@ -3,6 +3,8 @@ import { href } from '../lib/router';
 import { SF_LEVELS, fmtHours, sfItems, sfMinutes, type SfItem, type SfLevelInfo } from '../lib/sfProgram';
 import { SF_PATH, nextSfItem, requiredSfItems } from '../lib/sfPath';
 import { actions, useProgress, type Progress } from '../lib/store';
+import { SfBadges } from '../components/Badges';
+import { levelMilestone, milestoneAt } from '../../shared/milestones';
 import { Badge, Card, PageHead, Progress as Bar } from '../ui';
 
 /** Share of the level's required items the learner has ticked (exams included, since they are items too). */
@@ -71,13 +73,21 @@ export function SalesforcePage() {
           : <button className="btn sm primary" onClick={() => actions.setSfLevel('associate')}>I am on this program</button>}
       </Card>
 
+      {mine && (
+        <>
+          <h3 style={{ margin: '18px 0 8px' }}>Your badges</h3>
+          <SfBadges p={p} />
+          <p className="small muted" style={{ marginTop: 8 }}>See who else is moving through the program on the <a href={href('wall')}>program wall</a>.</p>
+        </>
+      )}
+
       {mine && <p className="small muted" style={{ marginTop: 10 }}>Not sure what to do first? Your <a href={href('journey')}>Journey</a> shows these items in order, with the Claude courses and academy modules after the Salesforce courses of each level.</p>}
 
       {SF_LEVELS.map((l) => {
         const s = sfLevelStats(p, l);
         return (
           <div key={l.id} className="tgroup">
-            <div className="jstage">{l.title}, {l.years}. {s.done} of {s.total} required items done</div>
+            <div className="jstage">{l.title}, {l.years}. {s.done} of {s.total} required items done{milestoneAt(p, levelMilestone(l.id)) > 0 && <> <a className="btn sm primary" style={{ marginLeft: 8 }} href={href('certificate', l.id)}>View certificate</a></>}</div>
             <p className="small muted" style={{ margin: '0 0 8px' }}>{l.owns}</p>
             {l.stages.map((st) => (
               <div key={st.id}>
