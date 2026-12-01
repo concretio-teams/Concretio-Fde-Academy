@@ -58,6 +58,8 @@ const before = {
 console.log(`destination before: ${before.users} users, ${before.progress} progress records`);
 
 let addedUsers = 0, skippedUsers = 0, upsertedProgress = 0;
+// The same email may already exist in the destination under a different id: progress follows the email.
+const idMap = new Map();
 try {
   await d.query('BEGIN');
   for (const u of users) {
@@ -66,8 +68,10 @@ try {
       [u.id, u.email, u.name, u.password_hash, u.created_at],
     );
     if (r.rowCount) addedUsers++; else skippedUsers++;
+    idMap.set(u.id, (await d.query('SELECT id FROM academy_users WHERE email = $1', [u.email])).rows[0].id);
   }
-  for (const p of progress) {
+  for (const p0 of progress) {
+    const p = { ...p0, user_id: idMap.get(p0.user_id) || p0.user_id };
     const r = await d.query(
       `INSERT INTO academy_progress (user_id, data, updated_at) VALUES ($1,$2,$3)
        ON CONFLICT (user_id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at
@@ -87,10 +91,13 @@ console.log(`copied: ${addedUsers} new users (${skippedUsers} already present), 
 // Verify every source row exists identically in the destination
 let bad = 0;
 for (const u of users) {
-  const r = (await d.query('SELECT email, name, password_hash, created_at FROM academy_users WHERE id = $1', [u.id])).rows[0];
-  if (!r || r.email !== u.email || r.name !== u.name || r.password_hash !== u.password_hash || String(r.created_at) !== String(u.created_at)) { bad++; console.log('MISMATCH user', u.id.slice(0, 8)); }
+  const r = (await d.query('SELECT id, email, name, password_hash, created_at FROM academy_users WHERE email = $1', [u.email])).rows[0];
+  // a user that already existed in the destination keeps its own id, name and password
+  if (!r) { bad++; console.log('MISMATCH user', u.id.slice(0, 8)); continue; }
+  if (r.id === u.id && (r.name !== u.name || r.password_hash !== u.password_hash || String(r.created_at) !== String(u.created_at))) { bad++; console.log('MISMATCH user', u.id.slice(0, 8)); }
 }
-for (const p of progress) {
+for (const p0 of progress) {
+  const p = { ...p0, user_id: idMap.get(p0.user_id) || p0.user_id };
   const r = (await d.query('SELECT data FROM academy_progress WHERE user_id = $1', [p.user_id])).rows[0];
   if (!r || JSON.stringify(r.data) !== JSON.stringify(p.data)) {
     // acceptable only if the destination already held newer progress
