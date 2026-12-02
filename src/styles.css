@@ -84,7 +84,7 @@ code { font-family: var(--mono); font-size: .88em; background: var(--surface2); 
 .app.collapsed .nav a.active::before { left: -10px; }
 .app.collapsed .navgroup + .navgroup { border-top: 1px solid var(--side-line); padding-top: 8px; }
 .app.collapsed .footbtns { flex-direction: column; align-items: center; }
-.main { padding: 28px clamp(16px, 4vw, 48px) 80px; max-width: 1100px; width: 100%; }
+.main { padding: 28px clamp(16px, 3vw, 48px) 80px; max-width: none; width: 100%; }
 .mobilebar { display: none; }
 @media (max-width: 860px) {
   .app, .app.collapsed { grid-template-columns: 1fr; }
@@ -178,7 +178,8 @@ th { background: var(--surface2); font-weight: 700; }
 tr:last-child td { border-bottom: 0; }
 td:first-child { font-weight: 600; white-space: nowrap; }
 .diagram { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; overflow-x: auto; }
-.diagram svg { max-width: 100%; height: auto; }
+.diagram svg { max-width: 100%; height: auto; max-height: 520px; display: block; margin: 0 auto; }
+.pathgrid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); align-items: start; }
 .diagram .node { cursor: pointer; }
 .diagram .node.sel rect, .diagram .node.sel polygon, .diagram .node.sel circle, .diagram .node.sel path { stroke: var(--accent) !important; stroke-width: 3px !important; }
 .detail { margin-top: 12px; border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 10px; padding: 12px 16px; background: var(--surface2); }
@@ -420,7 +421,7 @@ html, body { max-width: 100%; overflow-x: clip; }
 :root:not([data-theme='dark']) .mobilebar .iconbtn { color: var(--text); }
 
 /* one-click level picker (dashboard hero) */
-.levelpick { display: grid; gap: 8px; margin-top: 14px; max-width: 640px; }
+.levelpick { display: grid; gap: 8px; margin-top: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
 .levelbtn { display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; width: 100%; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; transition: background .12s, border-color .12s, transform .12s; }
 .levelbtn:hover { background: var(--accent-soft); border-color: var(--accent); }
 .levelbtn:active { transform: scale(.99); }
@@ -435,7 +436,8 @@ html, body { max-width: 100%; overflow-x: clip; }
 #quiz, #go-deeper, h3.rich-h { scroll-margin-top: 16px; }
 
 /* journey tree */
-.jtree { display: grid; gap: 6px; max-width: 760px; position: relative; }
+.jtree { display: grid; gap: 8px 14px; position: relative; grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); align-items: start; }
+.jtree > .jstage, .jtree > div { grid-column: 1 / -1; }
 .jstage { margin: 18px 0 4px; font-size: .74rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
 .jnode { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border: 1px solid var(--border); background: var(--surface); border-radius: 10px; color: var(--text); text-decoration: none; min-width: 0; }
 .jnode:hover { border-color: var(--accent-ink); }
@@ -452,7 +454,7 @@ html, body { max-width: 100%; overflow-x: clip; }
 .jmodule summary::-webkit-details-marker { display: none; }
 .jmodule summary .jtext { flex: 1; min-width: 0; display: grid; }
 .jpct { font-weight: 700; font-size: .85rem; color: var(--muted); }
-.jkids { display: grid; gap: 6px; padding: 4px 12px 12px 26px; margin-left: 14px; border-left: 2px solid var(--border); }
+.jkids { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap: 6px 12px; padding: 4px 12px 12px 26px; margin-left: 14px; border-left: 2px solid var(--border); }
 .jnote { padding: 0 12px 6px; }
 
 /* Career tiers page */
@@ -664,7 +666,10 @@ html, body { max-width: 100%; overflow-x: clip; }
 }
 @media (max-width: 820px) {
   .admtable th:nth-child(3), .admtable td:nth-child(3), .admtable th:nth-child(5), .admtable td:nth-child(5) { display: none; }
-  .admtable th:nth-child(1) { width: 50%; }
+  .admtable th:nth-child(1) { width: 50%; } .admtable th:nth-child(2) { width: 25%; } .admtable th:nth-child(7) { width: 25%; }
+  .admtable th, .admtable td { padding-left: 8px; padding-right: 8px; }
+  .admtable th { font-size: .68rem; letter-spacing: 0; }
+  .admbar select, .admbar input[type='text'] { flex: 1 1 140px; width: auto; min-width: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .admtile, .admrow, .admpct .progress > i, .admscrim, .admdrawer { animation: none; } .admchip, .admrow { transition: none; } }
 
@@ -712,3 +717,6 @@ html, body { max-width: 100%; overflow-x: clip; }
   .app, .main { display: block !important; padding: 0 !important; margin: 0 !important; background: #fff !important; }
   .cert { box-shadow: none; border: 0; }
 }
+
+/* Wide screens: long lists flow into columns instead of one thin stripe */
+.tlist, .tmods { grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); gap: 8px 14px; }
