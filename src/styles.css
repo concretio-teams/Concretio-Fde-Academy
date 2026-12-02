@@ -454,7 +454,7 @@ html, body { max-width: 100%; overflow-x: clip; }
 .jmodule summary::-webkit-details-marker { display: none; }
 .jmodule summary .jtext { flex: 1; min-width: 0; display: grid; }
 .jpct { font-weight: 700; font-size: .85rem; color: var(--muted); }
-.jkids { display: grid; gap: 6px; padding: 4px 12px 12px 26px; margin-left: 14px; border-left: 2px solid var(--border); }
+.jkids { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap: 6px 12px; padding: 4px 12px 12px 26px; margin-left: 14px; border-left: 2px solid var(--border); }
 .jnote { padding: 0 12px 6px; }
 
 /* Career tiers page */

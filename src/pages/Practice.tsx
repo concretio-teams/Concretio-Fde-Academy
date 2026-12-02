@@ -274,7 +274,7 @@ export function FinalPage() {
         </>
       )}
       <h2 style={{ marginTop: 32 }}>Part {sfx ? 3 : 2}: Practical tasks {practicalDone && <Badge tone="ok">Done</Badge>}</h2>
-      <div className="stack">
+      <div className="stack pathgrid">
         {tasks.map((t) => {
           const ticks = p.finalPractical[t.id] ?? [];
           return (
@@ -295,7 +295,7 @@ export function FinalPage() {
         <>
           <h2 style={{ marginTop: 32 }}>Proof from Salesforce and Anthropic</h2>
           <p className="muted small">These are graded by the providers, not here. Tick them on the <a href={href('salesforce')}>Salesforce page</a> when you earn them.</p>
-          <div className="stack" style={{ gap: 6 }}>
+          <div className="grid c2" style={{ gap: 6 }}>
             {proof.map((i) => <div key={i.id} className="small">{p.sf[i.id]?.done ? '✓ ' : '○ '}{i.title}</div>)}
           </div>
         </>
