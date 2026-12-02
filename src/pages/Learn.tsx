@@ -23,7 +23,7 @@ export function PathPage() {
         Total time: {hours(totalMinutes().lessons + totalMinutes().assignments)}. Not sure where to begin? Try the <a href={href('start')}>Start here</a> page.
       </PageHead>
       <ScopeToggle />
-      <div className="stack">
+      <div className="stack pathgrid">
         {modules.filter((m) => !(plan?.sf && !p.profile.all) || plan.modules.includes(m)).map((m) => {
           const s = moduleStats(p, m);
           const unmet = unmetRequirements(p, m);
