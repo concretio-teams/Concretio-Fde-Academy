@@ -11,6 +11,8 @@ import { nextAction, overall } from '../lib/stats';
 import { actions, useProgress } from '../lib/store';
 import { Badge, Button, LinkButton, PageHead, Progress, Rich } from '../ui';
 import { Icon } from '../ui/icons';
+import { CourseCertificate, type MyCertificate } from './Certificates';
+import { completion } from '../../shared/certificates';
 
 export { coursePct };
 export type { CourseCard };
@@ -166,6 +168,7 @@ export function CoursePage({ slug, part, sub }: { slug: string; part?: string; s
   if (!c.body) return null; // FDE: redirected above
   if (part === 'lesson' && sub) return <LessonView c={c} lessonId={sub} />;
   if (part === 'quiz') return <QuizView c={c} />;
+  if (part === 'certificate') return <CourseCertificate c={c} />;
   return <CourseHome c={c} />;
 }
 
@@ -185,6 +188,7 @@ function CourseHome({ c }: { c: Course }) {
   const ids = body.lessons.map((l) => l.id);
   const pct = coursePct({ lessons: ids.length, questions: body.quiz.length }, cp, ids);
   const next = body.lessons.find((l) => !cp?.lessons[l.id]);
+  const done = completion(c, cp);
   return (
     <div className="stack">
       <Crumbs c={c} />
@@ -197,6 +201,7 @@ function CourseHome({ c }: { c: Course }) {
         <div className="row">
           {next ? <LinkButton variant="primary" href={href('courses', c.slug, 'lesson', next.id)}>{cp && Object.keys(cp.lessons).length ? 'Continue' : 'Start'}: {next.title}</LinkButton>
             : body.quiz.length && !cp?.quiz?.passed && c.status === 'published' ? <LinkButton variant="primary" href={href('courses', c.slug, 'quiz')}>Take the quiz</LinkButton>
+            : done.complete && c.status === 'published' ? <LinkButton variant="primary" href={href('courses', c.slug, 'certificate')}><Icon name="award" size={16} />Get your certificate</LinkButton>
             : <Badge tone="ok">All lessons done</Badge>}
         </div>
       </div>
@@ -293,7 +298,10 @@ function QuizView({ c }: { c: Course }) {
         <div className={`card quizresult ${result.passed ? 'pass' : 'fail'}`} role="status">
           <b>{result.passed ? 'Passed' : 'Not passed yet'}: {result.score} of {result.total} ({Math.round((result.score / result.total) * 100)}%)</b>
           <span className="muted">{result.passed ? 'Well done. Your result is saved.' : `You need ${result.passMark}%. Read the lessons again and retry.`}</span>
-          <div className="row"><Button onClick={retry}>Try again</Button><LinkButton href={href('courses', c.slug)}>Course home</LinkButton></div>
+          <div className="row">
+            {result.passed && completion(c, p.courses[c.id]).complete && <LinkButton variant="primary" href={href('courses', c.slug, 'certificate')}><Icon name="award" size={16} />Get your certificate</LinkButton>}
+            <Button onClick={retry}>Try again</Button><LinkButton href={href('courses', c.slug)}>Course home</LinkButton>
+          </div>
         </div>
       )}
       {quiz.map((q, qi) => (
@@ -330,6 +338,7 @@ export function ProfilePage() {
   const p = useProgress();
   const res = useApi('/api/profile', (j) => j as ProfileData);
   const courses = useApi('/api/courses', (j) => (j.courses ?? []) as CourseCard[]);
+  const certs = useApi('/api/certificates/mine', (j) => (j.certificates ?? []) as MyCertificate[]);
   if (res.state === 'loading') return <p className="muted">Loading your profile...</p>;
   if (res.state === 'error') return <div className="card stack"><b>{res.error}</b><div><LinkButton href="#/login" size="sm">Account and sign in</LinkButton></div></div>;
   const { user: u, joined, manager, reports, signIn } = res.data;
@@ -364,6 +373,17 @@ export function ProfilePage() {
             );
           })}
           <LinkButton href="#/" size="sm">Browse all courses</LinkButton>
+        </div>
+        <div className="card stack">
+          <b>My certificates</b>
+          {certs.state === 'ok' && certs.data.length === 0 && <span className="muted">None yet. Finish every lesson of a course and pass its quiz to earn one.</span>}
+          {certs.state === 'ok' && certs.data.map((c) => (
+            <a key={c.id} className="mycourse" href={c.slug ? href('courses', c.slug, 'certificate') : href('verify', c.id)}>
+              <span><Icon name="award" size={16} /> {c.course}</span>
+              <span className="row small"><span className="certcode">{c.id}</span>{c.status === 'revoked' && <Badge tone="warn">Revoked</Badge>}</span>
+            </a>
+          ))}
+          <span className="muted small">FDE Program and Salesforce certificates are on the FDE progress page.</span>
         </div>
       </div>
     </div>

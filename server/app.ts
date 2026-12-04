@@ -1,7 +1,8 @@
 import bcrypt from 'bcryptjs';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import jwt from 'jsonwebtoken';
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
+import { CREDENTIAL_ALPHABET, CREDENTIAL_ID, completion, normalizeCredential, toPublic, type CertificateRecord } from '../shared/certificates.js';
 import { DAY1_ASSIGNMENT, earnedMilestones, levelPct, reachedLevel } from '../shared/milestones.js';
 import { keepServerQuizzes, mergeProgress, sanitize } from '../shared/progress.js';
 import { COURSE_STATUSES, FDE_COURSE, forLearner, publishProblem, slugify, validateCourseInput, type Course, type CourseStatus } from '../shared/courses.js';
@@ -178,6 +179,9 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
   app.use(express.json({ limit: '512kb' }));
   app.use('/api', (_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
   app.use('/api', sameOrigin);
+  // Short verify links (/verify/CIO-...) open the app's verify page. The app loads its files by relative paths,
+  // so it has to be served from the root.
+  app.get('/verify/:id', (req, res) => { res.redirect(302, `/#/verify/${encodeURIComponent(req.params.id)}`); });
 
   app.get('/api/health', wrap(async (_req, res) => {
     const store = await getStore();
@@ -572,6 +576,71 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
       await notify(rows.filter((r) => r.user.id !== req.me!.id && !r.user.disabled).map((r) => ({ userId: r.user.id, text: `New course: ${c.title}`, link: `#/courses/${c.slug}` })));
     }
     res.json({ course: next });
+  }));
+
+  // ---- Certificates ----
+  // Issued only from stored progress: lessons marked done and a quiz graded here. Claiming again returns the same one.
+  const credentialId = () => 'CIO-' + Array.from({ length: 10 }, () => CREDENTIAL_ALPHABET[randomInt(CREDENTIAL_ALPHABET.length)]).join('');
+  const mineView = (c: CertificateRecord, slug: string | null) => ({ ...toPublic(c), courseId: c.courseId, slug });
+
+  app.post('/api/courses/:slug/certificate', requireUser, wrap(async (req, res) => {
+    if (req.params.slug === FDE_COURSE.slug) return res.status(400).json({ error: 'FDE Program certificates are on the FDE progress page' });
+    const store = await getStore();
+    const c = await store.getCourseBySlug(req.params.slug);
+    if (!c || c.status === 'draft' || !c.body) return res.status(404).json({ error: 'Course not found' });
+    const had = (await store.listCertificates({ userId: req.userId! })).find((x) => x.courseId === c.id);
+    if (had) return res.json({ certificate: mineView(had, c.slug), created: false });
+    if (c.status !== 'published') return res.status(400).json({ error: 'This course is archived, so it no longer issues certificates' });
+    const done = completion(c, (await store.getProgress(req.userId!))?.data.courses[c.id]);
+    if (!done.complete) {
+      const left = [done.lessonsDone < done.lessonsTotal && `${done.lessonsTotal - done.lessonsDone} lesson${done.lessonsTotal - done.lessonsDone === 1 ? '' : 's'} to finish`, done.quizNeeded && !done.quizPassed && 'the quiz to pass'].filter(Boolean).join(' and ');
+      return res.status(400).json({ error: `Not complete yet: ${left}.`, completion: done });
+    }
+    if (limited(`cert:${req.userId}`, 10, 60_000)) return res.status(429).json({ error: 'Too many attempts. Wait a minute and try again.' });
+    const me = req.me!;
+    const { cert, created } = await store.issueCertificate({ id: credentialId(), userId: me.id, courseId: c.id, name: me.name, courseTitle: c.title, issuedAt: Date.now(), revokedAt: null, revokedBy: null });
+    if (created) {
+      await logActivity(me.id, `${me.name} earned the certificate for ${c.title} (${cert.id})`);
+      if (me.managerId) await notify([{ userId: me.managerId, text: `${me.name} completed ${c.title} and earned a certificate.`, link: '#/' }]);
+    }
+    res.status(created ? 201 : 200).json({ certificate: mineView(cert, c.slug), created });
+  }));
+
+  app.get('/api/certificates/mine', requireUser, wrap(async (req, res) => {
+    const store = await getStore();
+    const slugs = new Map((await store.listCourses()).map((c) => [c.id, c.slug]));
+    res.json({ certificates: (await store.listCertificates({ userId: req.userId! })).map((c) => mineView(c, slugs.get(c.courseId) ?? null)) });
+  }));
+
+  // Public: anyone with the credential id can check it. Name, course, date and status only.
+  app.get('/api/verify/:id', wrap(async (req, res) => {
+    if (limited(`verify:${req.ip}`, 60, 60_000)) return res.status(429).json({ error: 'Too many checks. Wait a minute and try again.' });
+    const id = normalizeCredential(String(req.params.id));
+    const c = CREDENTIAL_ID.test(id) ? await (await getStore()).getCertificate(id) : null;
+    if (!c) return res.status(404).json({ error: 'No certificate has this credential id' });
+    res.json({ certificate: toPublic(c) });
+  }));
+
+  app.get('/api/admin/certificates', requireUser, requireRole('admin'), wrap(async (_req, res) => {
+    const store = await getStore();
+    const users = new Map((await store.listAll()).map((r) => [r.user.id, r.user]));
+    const slugs = new Map((await store.listCourses()).map((c) => [c.id, c.slug]));
+    res.json({ certificates: (await store.listCertificates()).map((c) => ({ ...mineView(c, slugs.get(c.courseId) ?? null), email: users.get(c.userId)?.email ?? null, revokedBy: c.revokedBy ? users.get(c.revokedBy)?.name ?? null : null })) });
+  }));
+
+  // Revoke (revoked: true) or reinstate (revoked: false). The verify page shows the change at once.
+  app.patch('/api/admin/certificates/:id', requireUser, requireRole('admin'), wrap(async (req, res) => {
+    const revoked = req.body?.revoked;
+    if (typeof revoked !== 'boolean') return res.status(400).json({ error: 'Send revoked: true or false' });
+    const store = await getStore();
+    const c = await store.getCertificate(String(req.params.id));
+    if (!c) return res.status(404).json({ error: 'Certificate not found' });
+    if (!!c.revokedAt === revoked) return res.json({ certificate: toPublic(c) });
+    const at = revoked ? Date.now() : null;
+    await store.setCertificateRevoked(c.id, at, revoked ? req.me!.id : null);
+    await logActivity(req.me!.id, `${req.me!.name} ${revoked ? 'revoked' : 'reinstated'} the certificate ${c.id} of ${c.name} for ${c.courseTitle}`);
+    await notify([{ userId: c.userId, text: revoked ? `Your certificate for ${c.courseTitle} was revoked by an admin.` : `Your certificate for ${c.courseTitle} is valid again.`, link: '#/profile' }]);
+    res.json({ certificate: toPublic({ ...c, revokedAt: at, revokedBy: revoked ? req.me!.id : null }) });
   }));
 
   // The program wall: only learners who opted in, and only a name, their level and their milestones. Never an email or any other progress.

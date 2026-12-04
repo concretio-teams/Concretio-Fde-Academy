@@ -315,6 +315,42 @@ try {
   check('IN3-T554: editing a published course does not wipe learner progress', (await pw.call('GET', '/api/progress')).j?.data?.courses?.[made?.id]?.lessons?.claims === 1234);
   check('IN3-T554: a published course cannot be emptied of lessons', (await boss.call('PUT', `/api/admin/courses/${made?.id}`, { ...built, body: { ...built.body, lessons: [] } })).s === 400);
   check('IN3-T554: the learner can pass the edited quiz', (await pw.call('POST', '/api/courses/expense-policy/quiz', { answers: [0, 0, 0, 0, 0] })).j?.passed === true);
+
+  // ---- IN3-T557: certificates with a public verify page ----
+  const claim = (c: Client, slug = 'expense-policy') => c.call('POST', `/api/courses/${slug}/certificate`, {});
+  const early = await claim(pw);
+  check('IN3-T557: claiming with lessons left is refused and says what is left', early.s === 400 && early.j?.error === 'Not complete yet: 3 lessons to finish.', JSON.stringify(early.j));
+  check('IN3-T557: claiming with nothing done is refused', (await claim(lea)).j?.error === 'Not complete yet: 4 lessons to finish and the quiz to pass.');
+  check('IN3-T557: a draft course issues no certificate', (await claim(boss, 'security-basics-2')).s === 404);
+  check('IN3-T557: FDE certificates are not issued here', (await claim(pw, 'fde')).s === 400);
+  check('IN3-T557: claiming needs a session', (await claim(new Client())).s === 401);
+  const allIds: string[] = ((await pw.call('GET', '/api/courses/expense-policy')).j?.course?.body?.lessons ?? []).map((l: { id: string }) => l.id);
+  const pdata = (await pw.call('GET', '/api/progress')).j?.data;
+  await pw.call('PUT', '/api/progress', { data: { ...pdata, courses: { ...pdata.courses, [made?.id]: { ...pdata.courses[made?.id], lessons: Object.fromEntries(allIds.map((id) => [id, 2000])) } } } });
+  const first = await claim(pw);
+  const cid: string = first.j?.certificate?.id ?? '';
+  check('IN3-T557: completing the course issues a certificate', first.s === 201 && /^CIO-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{10}$/.test(cid) && first.j?.certificate?.status === 'valid' && first.j?.certificate?.name === 'Pat Password', JSON.stringify(first.j));
+  const again = await claim(pw);
+  check('IN3-T557: claiming twice returns the same certificate', again.s === 200 && again.j?.created === false && again.j?.certificate?.id === cid);
+  check('IN3-T557: the learner lists their certificate', (await pw.call('GET', '/api/certificates/mine')).j?.certificates?.map((c: { id: string }) => c.id).join() === cid);
+  const pub = await new Client().call('GET', `/api/verify/${cid}`);
+  check('IN3-T557: anyone can verify without signing in', pub.s === 200 && pub.j?.certificate?.status === 'valid' && pub.j?.certificate?.course === 'Expense policy' && pub.j?.certificate?.name === 'Pat Password', JSON.stringify(pub.j));
+  check('IN3-T557: the verify answer has no email, score or user id', !/@|score|best|userId|email|courseId/i.test(JSON.stringify(pub.j)), JSON.stringify(pub.j));
+  check('IN3-T557: a typed id in lower case with spaces still verifies', (await new Client().call('GET', `/api/verify/${encodeURIComponent(cid.toLowerCase().replace('cio-', 'cio ').slice(0, 9) + ' ' + cid.toLowerCase().slice(9))}`)).j?.certificate?.id === cid);
+  check('IN3-T557: an unknown id is not found', (await new Client().call('GET', '/api/verify/CIO-2222222222')).s === 404 && (await new Client().call('GET', '/api/verify/nonsense')).s === 404);
+  check('IN3-T557: a learner or manager cannot revoke', (await pw.call('PATCH', `/api/admin/certificates/${cid}`, { revoked: true })).s === 403 && (await lea.call('PATCH', `/api/admin/certificates/${cid}`, { revoked: true })).s === 403);
+  check('IN3-T557: a learner cannot list every certificate', (await pw.call('GET', '/api/admin/certificates')).s === 403);
+  const adminList = (await boss.call('GET', '/api/admin/certificates')).j?.certificates ?? [];
+  check('IN3-T557: admins list certificates with the email', adminList.some((c: { id: string; email: string }) => c.id === cid && c.email === 'pat@concret.io'), JSON.stringify(adminList));
+  check('IN3-T557: an admin revokes a certificate', (await boss.call('PATCH', `/api/admin/certificates/${cid}`, { revoked: true })).j?.certificate?.status === 'revoked');
+  const rev = (await new Client().call('GET', `/api/verify/${cid}`)).j?.certificate;
+  check('IN3-T557: the verify page shows revoked at once', rev?.status === 'revoked' && rev?.revokedAt > 0);
+  check('IN3-T557: claiming again does not issue a fresh valid one', (await claim(pw)).j?.certificate?.id === cid && (await claim(pw)).j?.certificate?.status === 'revoked');
+  check('IN3-T557: the learner is told about the revoke', (await pw.call('GET', '/api/notifications')).j?.notifications?.some((n: { text: string }) => n.text === 'Your certificate for Expense policy was revoked by an admin.'));
+  check('IN3-T557: an admin reinstates it', (await boss.call('PATCH', `/api/admin/certificates/${cid}`, { revoked: false })).j?.certificate?.status === 'valid' && (await new Client().call('GET', `/api/verify/${cid}`)).j?.certificate?.status === 'valid');
+  check('IN3-T557: revoke needs a true or false', (await boss.call('PATCH', `/api/admin/certificates/${cid}`, { revoked: 'yes' })).s === 400);
+  const certLog = ((await boss.call('GET', '/api/admin/activity')).j?.activity ?? []).map((a: { text: string }) => a.text).join(' | ');
+  check('IN3-T557: the log records earn, revoke and reinstate', [`earned the certificate for Expense policy (${cid})`, `revoked the certificate ${cid}`, `reinstated the certificate ${cid}`].every((t) => certLog.includes(t)), certLog);
   // ---- profile ----
   const ivyProf = (await inv.call('GET', '/api/profile')).j;
   check('the profile shows role and manager name, no secrets', ivyProf?.user?.role === 'manager' && ivyProf?.manager?.name === 'Lea Learner' && ivyProf?.signIn === 'password' && !JSON.stringify(ivyProf).includes('$2a$'), JSON.stringify(ivyProf));

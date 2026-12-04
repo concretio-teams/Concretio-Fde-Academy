@@ -13,6 +13,7 @@ import { UsersPage } from './pages/Users';
 import { ActivityPage } from './pages/Activity';
 import { CatalogPage, CoursePage, ProfilePage } from './pages/Courses';
 import { CourseBuilderPage } from './pages/CourseBuilder';
+import { CertificatesAdminPage, VerifyPage } from './pages/Certificates';
 import { AdminHome, TeamPage } from './pages/Dashboards';
 import { NotificationBell } from './components/Notifications';
 import { isFdeRoute } from './lib/fde';
@@ -34,6 +35,10 @@ import { ConceptDrawer, PageHead } from './ui';
 import { Icon } from './ui/icons';
 
 const COLLAPSE_KEY = 'cca-sidebar-collapsed';
+
+// A verify link typed as a path (/verify/CIO-...) opens the same page as the hash link.
+const pathVerify = /^\/verify\/([^/]+)\/?$/.exec(window.location.pathname);
+if (pathVerify) window.history.replaceState(null, '', `/#/verify/${pathVerify[1]}`);
 
 function typing(t: EventTarget | null) {
   const el = t as HTMLElement | null;
@@ -96,6 +101,8 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // Anyone can check a certificate, signed in or not, so the verify page stands on its own.
+  if (route[0] === 'verify') return <VerifyPage key={route[1] ?? ''} id={route[1]} />;
   // The academy sits behind sign-in. A first-time learner is walked through setup before anything else.
   // If the API is unreachable (static hosting, offline), the app opens as before and saves locally.
   if (auth.status === 'loading' || (auth.status === 'user' && !loaded)) return <div className="splash"><img src={LOGO_FULL} alt="Concretio" height={30} /><div className="spin" aria-label="Loading" /></div>;
@@ -135,6 +142,7 @@ export function App() {
   else if (a === 'courses' && b) page = <CoursePage key={b} slug={b} part={c} sub={route[3]} />;
   else if (a === 'courses') page = <CatalogPage />;
   else if (a === 'profile') page = <ProfilePage />;
+  else if (a === 'certificates') page = <CertificatesAdminPage />;
   else if (a === 'build') page = <CourseBuilderPage key={b ?? ''} slug={b} />;
   else page = <PageHead title="Page not found"><a href={href()}>Back to Home</a></PageHead>;
 
