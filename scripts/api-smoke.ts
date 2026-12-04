@@ -321,6 +321,29 @@ try {
   check('demo seed allows a local database and the file store', seedRefusal({ DATABASE_URL: 'postgres://u:p@localhost:5433/academy' }, []) === null && seedRefusal({ DATABASE_URL: 'postgresql://u:p@127.0.0.1/academy' }, []) === null && seedRefusal({}, []) === null);
   check('demo seed refuses a database URL it cannot read', !!seedRefusal({ DATABASE_URL: 'not a url' }, []));
 
+  // ---- IN3-T552: an existing learner's FDE progress is identical before and after courses were added ----
+  {
+    const old = new Client();
+    await old.call('POST', '/api/auth/signup', { email: 'legacy@concret.io', password: 'longenough1', name: 'Lena Legacy' });
+    // Saved the way a browser from before courses existed saves it: every FDE field filled, no courses key.
+    const legacy = {
+      theme: 'dark', track: 'some',
+      profile: { goal: 'client', time: 'steady', done: true, at: 1700000000000, sf: 'fde', all: false, share: true },
+      sf: { 'sf-1': { done: true, u: 1700000000100 } },
+      lessonsViewed: { 'm1-l1': 1700000000200, 'm1-l2': 1700000000300 }, lessonsManual: { 'm1-l1': true },
+      quiz: { 'm1-l1': { best: 4, last: 3, total: 5, attempts: 2, at: 1700000000400, answers: [1, 0, 2, 1, 3] } },
+      exercises: { 'ex-1': { done: true, attempts: 3 } },
+      assignments: { 'as-1': { checked: [0, 2], done: true, notes: 'Shipped', at: 1700000000500, u: 1700000000600 } },
+      final: { score: 34, total: 40, passed: true, at: 1700000000700, attempts: 1 }, sfFinal: null,
+      finalPractical: { 'fp-1': [0, 1] }, finalPracticalAt: { 'fp-1': 1700000000800 },
+      days: ['2026-11-01', '2026-11-02'], history: [{ t: 1700000000900, text: 'Completed lesson: One' }],
+    };
+    await old.call('PUT', '/api/progress', { data: legacy });
+    const back = (await old.call('GET', '/api/progress')).j?.data ?? {};
+    const { courses, ...fde } = back;
+    check('IN3-T552: existing FDE progress comes back identical, with only an empty courses key added', JSON.stringify(fde) === JSON.stringify(legacy) && JSON.stringify(courses) === '{}', JSON.stringify(back));
+  }
+
   // ---- stale progress in a browser must not leak into another account ----
   const done = (): ProgressData => ({ ...emptyProgress('light'), profile: { ...emptyProgress('light').profile, done: true } });
   const fresh = emptyProgress('light');
