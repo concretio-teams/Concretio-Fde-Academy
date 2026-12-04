@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { roleOf, useAuth, type Role } from '../lib/auth';
 import { Button, PageHead } from '../ui';
 
-interface Person { id: string; name: string; email: string; joined: number; lastActive: number; role: Role; managerId: string | null; pinned: boolean }
-type Tab = 'members' | 'teams' | 'roles';
+interface Person { id: string; name: string; email: string; joined: number; lastActive: number; role: Role; managerId: string | null; pinned: boolean; disabled: boolean }
+interface Invite { email: string; role: Role; managerId: string | null; invitedBy: string | null; at: number }
+type Tab = 'members' | 'invites' | 'teams' | 'roles';
 
 const ROLE_LABEL: Record<Role, string> = { admin: 'Admin', manager: 'Manager', learner: 'Learner' };
 const DAY = 86_400_000;
@@ -19,9 +20,9 @@ function lastSeen(t: number): { text: string; old: boolean } {
   return { text: dateOf(t), old: Date.now() - t > 14 * DAY };
 }
 
-async function patch(url: string, body: unknown): Promise<string | null> {
+async function send(method: string, url: string, body?: unknown): Promise<string | null> {
   try {
-    const r = await fetch(url, { method: 'PATCH', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const r = await fetch(url, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
     if (r.ok) return null;
     const j = await r.json().catch(() => ({}));
     return j.error || 'Could not save';
@@ -36,6 +37,8 @@ const CAPS: [string, boolean, boolean, boolean][] = [
   ['See progress of direct reports (My team)', true, true, false],
   ['See progress of everyone (Cohort)', true, false, false],
   ['Change roles and set teams', true, false, false],
+  ['Invite, disable and enable members', true, false, false],
+  ['Read the activity log', true, false, false],
 ];
 
 // Admins manage members here: roles on the Members tab, who reports to whom on the Teams tab.
@@ -48,12 +51,16 @@ export function UsersPage() {
   const [tab, setTab] = useState<Tab>('members');
   const [q, setQ] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | Role>('all');
+  const [invites, setInvites] = useState<Invite[]>([]);
+  const [inviting, setInviting] = useState(false);
 
   const load = () => {
     setErr('');
     fetch('/api/admin/users', { credentials: 'same-origin' })
       .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Failed'); setPeople(j.users); })
       .catch((e) => setErr(e.message));
+    fetch('/api/admin/invites', { credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) setInvites(j.invites); }).catch(() => undefined);
   };
   useEffect(() => { if (auth.status === 'user') load(); }, [auth.status]);
 
@@ -73,14 +80,28 @@ export function UsersPage() {
   if (!people) return <PageHead title={title}>Loading...</PageHead>;
 
   const setRole = async (p: Person, role: Role) => {
-    const e = await patch(`/api/admin/users/${encodeURIComponent(p.id)}/role`, { role });
+    const e = await send('PATCH', `/api/admin/users/${encodeURIComponent(p.id)}/role`, { role });
     setNote({ text: e ?? `${p.name} is now ${ROLE_LABEL[role].toLowerCase()}.`, bad: !!e });
     if (!e) setPeople((all) => all && all.map((x) => (x.id === p.id ? { ...x, role } : x)));
   };
   const setManager = async (p: Person, managerId: string | null) => {
-    const e = await patch(`/api/admin/users/${encodeURIComponent(p.id)}/manager`, { managerId });
+    const e = await send('PATCH', `/api/admin/users/${encodeURIComponent(p.id)}/manager`, { managerId });
     setNote({ text: e ?? (managerId ? `${p.name} now reports to ${byId.get(managerId)?.name}.` : `${p.name} has no manager.`), bad: !!e });
     if (!e) setPeople((all) => all && all.map((x) => (x.id === p.id ? { ...x, managerId } : x)));
+  };
+  const setStatus = async (p: Person, disabled: boolean) => {
+    const e = await send('PATCH', `/api/admin/users/${encodeURIComponent(p.id)}/status`, { disabled });
+    setNote({ text: e ?? `${p.name} is now ${disabled ? 'disabled and signed out' : 'active again'}.`, bad: !!e });
+    if (!e) setPeople((all) => all && all.map((x) => (x.id === p.id ? { ...x, disabled } : x)));
+  };
+  const cancelInvite = async (email: string) => {
+    const e = await send('DELETE', `/api/admin/invites/${encodeURIComponent(email)}`);
+    setNote({ text: e ?? `Invite for ${email} cancelled.`, bad: !!e });
+    if (!e) setInvites((all) => all.filter((i) => i.email !== email));
+  };
+  const signInUrl = `${window.location.origin}/`;
+  const copyLink = (email: string) => {
+    navigator.clipboard?.writeText(signInUrl).then(() => setNote({ text: `Sign in link copied. Send it to ${email}; their role applies when they sign in with that email.`, bad: false })).catch(() => undefined);
   };
   const who = (p: Person) => (
     <div className="mbrwho">
@@ -106,10 +127,16 @@ export function UsersPage() {
 
   return (
     <div className="admwide">
-      <PageHead title={title}>Who is on the platform and what they can do. The one place members are managed.</PageHead>
+      <div className="mbrhead">
+        <PageHead title={title}>Who is on the platform, what they can do, and invites still waiting. The one place members are managed.</PageHead>
+        <Button variant="primary" onClick={() => setInviting(true)}>Invite members</Button>
+      </div>
+
+      {inviting && <InviteForm managers={managers} onClose={() => setInviting(false)} onDone={(email) => { setInviting(false); setTab('invites'); load(); setNote({ text: `Invite saved for ${email}. Copy the sign in link and send it to them.`, bad: false }); }} />}
 
       <div className="mbrtabs" role="tablist">
         {tabBtn('members', 'Members', people.length)}
+        {tabBtn('invites', 'Pending invites', invites.length)}
         {tabBtn('teams', 'Teams', managers.filter((m) => m.role === 'manager').length)}
         {tabBtn('roles', 'Roles')}
       </div>
@@ -121,13 +148,13 @@ export function UsersPage() {
         {shown.length === 0 ? <div className="admempty">No one matches this search.</div> : (
           <div className="admtablewrap">
             <table className="admtable mbrtable">
-              <thead><tr><th>Member</th><th>Role</th><th>Last active</th><th>Joined</th></tr></thead>
+              <thead><tr><th>Member</th><th>Role</th><th>Status</th><th>Last active</th><th>Joined</th></tr></thead>
               <tbody>
                 {shown.map((p) => {
                   const seen = lastSeen(p.lastActive);
                   const locked = p.pinned || p.id === auth.user?.id;
                   return (
-                    <tr key={p.id}>
+                    <tr key={p.id} className={p.disabled ? 'mbroff' : ''}>
                       <td>{who(p)}</td>
                       <td>
                         {locked
@@ -135,6 +162,10 @@ export function UsersPage() {
                           : <select className="mbrrole" value={p.role} onChange={(e) => void setRole(p, e.target.value as Role)} aria-label={`Role for ${p.name}`}>
                               <option value="learner">Learner</option><option value="manager">Manager</option><option value="admin">Admin</option>
                             </select>}
+                      </td>
+                      <td>
+                        <span className={`mbrstatus ${p.disabled ? 'off' : 'on'}`}>{p.disabled ? 'Disabled' : 'Active'}</span>
+                        {!locked && <button type="button" className="admlink mbract" onClick={() => void setStatus(p, !p.disabled)}>{p.disabled ? 'Enable' : 'Disable'}</button>}
                       </td>
                       <td className={seen.old ? 'mbrold' : ''}>{seen.text}</td>
                       <td>{dateOf(p.joined)}</td>
@@ -146,6 +177,27 @@ export function UsersPage() {
           </div>
         )}
       </>)}
+
+      {tab === 'invites' && (invites.length === 0 ? (
+        <div className="admempty">No pending invites. Use Invite members to give someone a role before they first sign in.</div>
+      ) : (
+        <div className="admtablewrap">
+          <table className="admtable mbrtable invtable">
+            <thead><tr><th>Email</th><th>Role</th><th>Reports to</th><th>Invited</th><th>Actions</th></tr></thead>
+            <tbody>
+              {invites.map((i) => (
+                <tr key={i.email}>
+                  <td><div className="mbrwho"><span className="mbravatar" aria-hidden="true">{i.email[0]!.toUpperCase()}</span><span><b>{i.email}</b><small>Not signed in yet</small></span></div></td>
+                  <td>{ROLE_LABEL[i.role]}</td>
+                  <td>{i.managerId ? byId.get(i.managerId)?.name ?? 'Unknown' : <span className="muted">No manager</span>}</td>
+                  <td>{dateOf(i.at)}<small className="muted" style={{ display: 'block' }}>by {i.invitedBy ? byId.get(i.invitedBy)?.name ?? 'Unknown' : 'Unknown'}</small></td>
+                  <td><button type="button" className="admlink" onClick={() => copyLink(i.email)}>Copy link</button> <button type="button" className="admlink mbrdanger" onClick={() => void cancelInvite(i.email)}>Cancel</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ))}
 
       {tab === 'teams' && (<>
         <p className="muted">A manager sees the progress of the people who report to them on their My team page. Make someone a Manager on the Members tab first, then pick who reports to them here.</p>
@@ -188,6 +240,46 @@ export function UsersPage() {
           </table>
         </div>
       )}
+    </div>
+  );
+}
+
+function InviteForm({ managers, onClose, onDone }: { managers: Person[]; onClose: () => void; onDone: (email: string) => void }) {
+  const [email, setEmail] = useState('');
+  const [role, setRole] = useState<Role>('learner');
+  const [managerId, setManagerId] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true); setErr('');
+    const problem = await send('POST', '/api/admin/invites', { email, role, managerId: managerId || null });
+    setBusy(false);
+    if (problem) setErr(problem); else onDone(email.trim().toLowerCase());
+  };
+  return (
+    <div className="mbrmodal" role="dialog" aria-modal="true" aria-label="Invite a member" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <form className="mbrform" onSubmit={(e) => void submit(e)}>
+        <h2>Invite a member</h2>
+        <p className="small muted">Their role and manager are saved now and applied the first time they sign in with this email. No email is sent: copy the sign in link afterwards and share it.</p>
+        <label>Work email<input type="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@concret.io" /></label>
+        <label>Role
+          <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
+            <option value="learner">Learner</option><option value="manager">Manager</option><option value="admin">Admin</option>
+          </select>
+        </label>
+        <label>Reports to
+          <select value={managerId} onChange={(e) => setManagerId(e.target.value)}>
+            <option value="">No manager</option>
+            {managers.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </select>
+        </label>
+        {err && <p className="small warnText" role="alert">{err}</p>}
+        <div className="mbrformbtns">
+          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Saving...' : 'Save invite'}</Button>
+        </div>
+      </form>
     </div>
   );
 }

@@ -61,6 +61,7 @@ function setSession(res: Response, userId: string) {
 }
 
 interface AuthedRequest extends Request { userId?: string; me?: UserRecord; role?: Role }
+const DISABLED = 'Your account is disabled. Ask an admin to enable it.';
 
 async function requireUser(req: AuthedRequest, res: Response, next: NextFunction) {
   try {
@@ -68,7 +69,11 @@ async function requireUser(req: AuthedRequest, res: Response, next: NextFunction
     if (!token) return res.status(401).json({ error: 'Not signed in' });
     const payload = jwt.verify(token, secret()) as { sub?: string };
     if (!payload.sub) return res.status(401).json({ error: 'Not signed in' });
-    req.userId = payload.sub;
+    // A disabled account is shut out at once, even with a valid session cookie.
+    const me = await (await getStore()).findById(payload.sub);
+    if (!me) return res.status(401).json({ error: 'Account not found' });
+    if (me.disabled) return res.status(403).json({ error: DISABLED });
+    req.userId = payload.sub; req.me = me;
     next();
   } catch (e) {
     if (e instanceof Error && /JWT_SECRET/.test(e.message)) return next(e);
@@ -87,6 +92,30 @@ async function notifyAdmins(text: string, link: string, exceptId?: string) {
   const rows = await (await getStore()).listAll();
   await notify(rows.filter((r) => roleOf(r.user) === 'admin' && r.user.id !== exceptId).map((r) => ({ userId: r.user.id, text, link })));
 }
+/* ---- activity log: what admins did, and who joined. Shown to admins only ---- */
+async function logActivity(actorId: string | null, text: string) {
+  await (await getStore()).addActivity({ id: randomUUID(), actorId, text: text.slice(0, 300), at: Date.now() });
+}
+
+/* ---- invites: a waiting role and manager for an email, applied when that person first signs in ---- */
+async function applyInvite(user: UserRecord) {
+  const inv = await (await getStore()).getInvite(user.email);
+  if (inv) { user.role = inv.role; user.managerId = inv.managerId; }
+  return inv;
+}
+async function afterJoin(user: UserRecord, inv: Awaited<ReturnType<typeof applyInvite>>) {
+  const store = await getStore();
+  if (inv) {
+    await store.deleteInvite(user.email);
+    const notes: Note[] = [];
+    if (inv.invitedBy) notes.push({ userId: inv.invitedBy, text: `${user.name} accepted your invite and joined as ${ROLE_NAME[inv.role]}.`, link: '#/users' });
+    if (inv.managerId) notes.push({ userId: inv.managerId, text: `${user.name} now reports to you.`, link: '#/admin' });
+    await notify(notes);
+    await logActivity(user.id, `${user.name} (${user.email}) joined from an invite as ${ROLE_NAME[inv.role]}`);
+  } else await logActivity(user.id, `${user.name} (${user.email}) joined as ${ROLE_NAME[roleOf(user)]}`);
+  await notifyAdmins(`New member joined: ${user.name} (${user.email})`, '#/users', user.id);
+}
+
 const ROLE_NAME: Record<Role, string> = { admin: 'Admin', manager: 'Manager', learner: 'Learner' };
 const ROLE_GAIN: Record<Role, string> = {
   admin: 'You can now manage members, roles and teams.',
@@ -158,8 +187,9 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
     const exists = 'An account with this email already exists. Sign in instead, or use Continue with Google.';
     if (await store.findByEmail(email)) return res.status(409).json({ error: exists });
     const user: UserRecord = { id: randomUUID(), email, name, passwordHash: await bcrypt.hash(password, 10), googleSub: null, createdAt: Date.now() };
+    const inv = await applyInvite(user);
     try { await store.createUser(user); } catch { return res.status(409).json({ error: exists }); }
-    await notifyAdmins(`New member joined: ${user.name} (${user.email})`, '#/users', user.id);
+    await afterJoin(user, inv);
     setSession(res, user.id);
     res.status(201).json({ user: publicUser(user) });
   }));
@@ -171,6 +201,7 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
     const user = await (await getStore()).findByEmail(email);
     const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
     if (!user || !user.passwordHash || !ok) return res.status(401).json({ error: 'Wrong email or password. If you signed up with Google, use Continue with Google.' });
+    if (user.disabled) return res.status(403).json({ error: DISABLED });
     setSession(res, user.id);
     res.json({ user: publicUser(user) });
   }));
@@ -204,9 +235,11 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
     let user = await store.findByEmail(id.email);
     if (!user) {
       user = { id: randomUUID(), email: id.email, name: id.name.slice(0, 80), passwordHash: null, googleSub: id.sub, createdAt: Date.now() };
+      const inv = await applyInvite(user);
       await store.createUser(user);
-      await notifyAdmins(`New member joined: ${user.name} (${user.email})`, '#/users', user.id);
+      await afterJoin(user, inv);
     } else {
+      if (user.disabled) return fail(DISABLED);
       // Same email, same account: someone who signed up with a password can also use Google, and keeps their progress.
       // Their password keeps working. Once linked, the account only accepts that one Google identity.
       if (user.googleSub && user.googleSub !== id.sub) return fail('This email is linked to a different Google account');
@@ -256,7 +289,66 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
   // People and roles. Admins only.
   app.get('/api/admin/users', requireUser, requireRole('admin'), wrap(async (_req, res) => {
     const rows = await (await getStore()).listAll();
-    res.json({ users: rows.map(({ user: u, progress }) => ({ id: u.id, name: u.name, email: u.email, joined: u.createdAt, lastActive: progress?.updatedAt ?? 0, role: roleOf(u), managerId: u.managerId ?? null, pinned: pinnedAdmin(u) })) });
+    res.json({ users: rows.map(({ user: u, progress }) => ({ id: u.id, name: u.name, email: u.email, joined: u.createdAt, lastActive: progress?.updatedAt ?? 0, role: roleOf(u), managerId: u.managerId ?? null, pinned: pinnedAdmin(u), disabled: !!u.disabled })) });
+  }));
+
+  // Disable or enable an account. A disabled person is signed out on their next request and cannot sign in.
+  app.patch('/api/admin/users/:id/status', requireUser, requireRole('admin'), wrap(async (req, res) => {
+    const disabled = req.body?.disabled;
+    if (typeof disabled !== 'boolean') return res.status(400).json({ error: 'disabled must be true or false' });
+    const store = await getStore();
+    const target = await store.findById(req.params.id);
+    if (!target) return res.status(404).json({ error: 'User not found' });
+    if (disabled && target.id === req.me!.id) return res.status(409).json({ error: 'You cannot disable your own account.' });
+    if (disabled && pinnedAdmin(target)) return res.status(409).json({ error: 'This person is an admin through ADMIN_EMAILS. Remove them there first.' });
+    if (!!target.disabled !== disabled) {
+      await store.setDisabled(target.id, disabled);
+      await logActivity(req.me!.id, `${req.me!.name} ${disabled ? 'disabled' : 'enabled'} the account of ${target.name} (${target.email})`);
+      if (!disabled) await notify([{ userId: target.id, text: `${req.me!.name} enabled your account again. Welcome back.`, link: '#/' }]);
+    }
+    res.json({ ok: true, disabled });
+  }));
+
+  // Invites: a role and manager waiting for an email address. No email is sent; the admin shares the sign in link.
+  app.get('/api/admin/invites', requireUser, requireRole('admin'), wrap(async (_req, res) => {
+    res.json({ invites: await (await getStore()).listInvites() });
+  }));
+
+  app.post('/api/admin/invites', requireUser, requireRole('admin'), wrap(async (req, res) => {
+    const email = String(req.body?.email ?? '').trim().toLowerCase();
+    const role = req.body?.role ?? 'learner';
+    const managerId = req.body?.managerId ?? null;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) return res.status(400).json({ error: 'Enter a valid email address' });
+    const domains = allowedDomains();
+    if (domains.length && !domains.includes(email.split('@')[1])) return res.status(400).json({ error: `Only these domains can sign in: ${domains.map((d) => '@' + d).join(', ')}` });
+    if (!isRole(role)) return res.status(400).json({ error: 'Role must be admin, manager or learner' });
+    const store = await getStore();
+    if (await store.findByEmail(email)) return res.status(409).json({ error: 'This person already has an account. Change their role on the Members tab.' });
+    if (managerId !== null) {
+      const mgr = typeof managerId === 'string' ? await store.findById(managerId) : null;
+      if (!mgr) return res.status(400).json({ error: 'Manager not found' });
+      if (roleOf(mgr) === 'learner') return res.status(400).json({ error: 'Make this person a manager first' });
+    }
+    await store.putInvite({ email, role, managerId, invitedBy: req.me!.id, at: Date.now() });
+    await logActivity(req.me!.id, `${req.me!.name} invited ${email} as ${ROLE_NAME[role]}`);
+    res.status(201).json({ ok: true, signInUrl: `${baseUrl(req)}/` });
+  }));
+
+  app.delete('/api/admin/invites/:email', requireUser, requireRole('admin'), wrap(async (req, res) => {
+    const email = String(req.params.email).toLowerCase();
+    const store = await getStore();
+    if (!(await store.getInvite(email))) return res.status(404).json({ error: 'Invite not found' });
+    await store.deleteInvite(email);
+    await logActivity(req.me!.id, `${req.me!.name} cancelled the invite for ${email}`);
+    res.json({ ok: true });
+  }));
+
+  // Activity log: who changed what. Admins only. Actor names are looked up now, so renamed people show their current name.
+  app.get('/api/admin/activity', requireUser, requireRole('admin'), wrap(async (_req, res) => {
+    const store = await getStore();
+    const [items, rows] = await Promise.all([store.listActivity(200), store.listAll()]);
+    const names = new Map(rows.map((r) => [r.user.id, r.user.name]));
+    res.json({ activity: items.map((a) => ({ id: a.id, at: a.at, text: a.text, actor: a.actorId ? names.get(a.actorId) ?? 'Removed user' : 'System' })) });
   }));
 
   app.patch('/api/admin/users/:id/role', requireUser, requireRole('admin'), wrap(async (req, res) => {
@@ -267,8 +359,10 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
     if (!target) return res.status(404).json({ error: 'User not found' });
     if (pinnedAdmin(target) && role !== 'admin') return res.status(409).json({ error: 'This person is an admin through ADMIN_EMAILS. Remove them there to change their role.' });
     if (target.id === req.me!.id && role !== 'admin') return res.status(409).json({ error: 'You cannot remove your own admin role. Ask another admin.' });
-    if (roleOf(target) !== role) {
+    const from = roleOf(target); // read before the update: the file store changes the same object
+    if (from !== role) {
       await store.setRole(target.id, role);
+      await logActivity(req.me!.id, `${req.me!.name} changed the role of ${target.name} from ${ROLE_NAME[from]} to ${ROLE_NAME[role]}`);
       await notify([{ userId: target.id, text: `${req.me!.name} changed your role to ${ROLE_NAME[role]}. ${ROLE_GAIN[role]}`, link: role === 'learner' ? '#/' : '#/admin' }]);
     }
     res.json({ user: publicUser({ ...target, role }) });
@@ -297,6 +391,8 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
       } else notes.push({ userId: target.id, text: 'You no longer have a manager set.', link: '#/' });
       if (before) notes.push({ userId: before, text: `${target.name} no longer reports to you.`, link: '#/admin' });
       await notify(notes);
+      const mgrName = raw ? (await store.findById(raw))?.name : null;
+      await logActivity(req.me!.id, mgrName ? `${req.me!.name} set ${target.name} to report to ${mgrName}` : `${req.me!.name} removed the manager of ${target.name}`);
     }
     res.json({ user: publicUser({ ...target, managerId: raw }) });
   }));

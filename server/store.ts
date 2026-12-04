@@ -8,10 +8,15 @@ export const isRole = (v: unknown): v is Role => typeof v === 'string' && (ROLES
 
 // passwordHash is only set on accounts created before Google sign in. New accounts have none.
 // role is the stored role (learner by default). managerId points at the person's manager, if any.
-export interface UserRecord { id: string; email: string; name: string; passwordHash: string | null; googleSub: string | null; createdAt: number; role?: Role; managerId?: string | null }
+// disabled accounts cannot sign in or use the API; their progress is kept.
+export interface UserRecord { id: string; email: string; name: string; passwordHash: string | null; googleSub: string | null; createdAt: number; role?: Role; managerId?: string | null; disabled?: boolean }
 export interface ProgressRecord { data: ProgressData; updatedAt: number }
 // One message in a person's notification panel. link is an in-app hash route such as #/users.
 export interface NotificationRecord { id: string; userId: string; text: string; link: string | null; at: number; read: boolean }
+// A role (and manager) waiting for an email address. Applied the first time that person signs in.
+export interface InviteRecord { email: string; role: Role; managerId: string | null; invitedBy: string | null; at: number }
+// One line of the admin activity log. actorId is null for things the system did.
+export interface ActivityRecord { id: string; actorId: string | null; text: string; at: number }
 
 export interface Store {
   kind: 'postgres' | 'file';
@@ -28,6 +33,13 @@ export interface Store {
   listNotifications(userId: string, limit: number): Promise<NotificationRecord[]>;
   /** Marks the given ids as read, or all of them when ids is null. Only the person's own notifications. */
   markRead(userId: string, ids: string[] | null): Promise<void>;
+  setDisabled(userId: string, disabled: boolean): Promise<void>;
+  listInvites(): Promise<InviteRecord[]>;
+  getInvite(email: string): Promise<InviteRecord | null>;
+  putInvite(i: InviteRecord): Promise<void>;
+  deleteInvite(email: string): Promise<void>;
+  addActivity(a: ActivityRecord): Promise<void>;
+  listActivity(limit: number): Promise<ActivityRecord[]>;
 }
 
 /* ---------------- Postgres (production: Neon, Vercel Postgres, Render Postgres, any DATABASE_URL) ---------------- */
@@ -72,11 +84,27 @@ async function createPgStore(url: string): Promise<Store> {
       at BIGINT NOT NULL,
       read BOOLEAN NOT NULL DEFAULT FALSE
     );
-    CREATE INDEX IF NOT EXISTS academy_notifications_user_at ON academy_notifications (user_id, at DESC);`);
+    CREATE INDEX IF NOT EXISTS academy_notifications_user_at ON academy_notifications (user_id, at DESC);
+    ALTER TABLE academy_users ADD COLUMN IF NOT EXISTS disabled BOOLEAN NOT NULL DEFAULT FALSE;
+    CREATE TABLE IF NOT EXISTS academy_invites (
+      email TEXT PRIMARY KEY,
+      role TEXT NOT NULL,
+      manager_id TEXT REFERENCES academy_users(id) ON DELETE SET NULL,
+      invited_by TEXT REFERENCES academy_users(id) ON DELETE SET NULL,
+      at BIGINT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS academy_activity (
+      id TEXT PRIMARY KEY,
+      actor_id TEXT REFERENCES academy_users(id) ON DELETE SET NULL,
+      text TEXT NOT NULL,
+      at BIGINT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS academy_activity_at ON academy_activity (at DESC);`);
+  const invite = (r: any): InviteRecord => ({ email: r.email, role: isRole(r.role) ? r.role : 'learner', managerId: r.manager_id ?? null, invitedBy: r.invited_by ?? null, at: Number(r.at) });
   const note = (r: any): NotificationRecord => ({ id: r.id, userId: r.user_id, text: r.text, link: r.link ?? null, at: Number(r.at), read: !!r.read });
   const row = (r: any): UserRecord => ({
     id: r.id, email: r.email, name: r.name, passwordHash: r.password_hash ?? null, googleSub: r.google_sub ?? null, createdAt: Number(r.created_at),
-    role: isRole(r.role) ? r.role : 'learner', managerId: r.manager_id ?? null,
+    role: isRole(r.role) ? r.role : 'learner', managerId: r.manager_id ?? null, disabled: !!r.disabled,
   });
   return {
     kind: 'postgres',
@@ -98,6 +126,21 @@ async function createPgStore(url: string): Promise<Store> {
     async markRead(userId, ids) {
       if (ids === null) await pool.query('UPDATE academy_notifications SET read = TRUE WHERE user_id = $1 AND read = FALSE', [userId]);
       else if (ids.length) await pool.query('UPDATE academy_notifications SET read = TRUE WHERE user_id = $1 AND id = ANY($2)', [userId, ids]);
+    },
+    async setDisabled(userId, disabled) { await pool.query('UPDATE academy_users SET disabled = $2 WHERE id = $1', [userId, disabled]); },
+    async listInvites() { return (await pool.query('SELECT * FROM academy_invites ORDER BY at DESC')).rows.map(invite); },
+    async getInvite(email) { const r = await pool.query('SELECT * FROM academy_invites WHERE email = $1', [email]); return r.rows[0] ? invite(r.rows[0]) : null; },
+    async putInvite(i) {
+      await pool.query(
+        `INSERT INTO academy_invites (email, role, manager_id, invited_by, at) VALUES ($1,$2,$3,$4,$5)
+         ON CONFLICT (email) DO UPDATE SET role = EXCLUDED.role, manager_id = EXCLUDED.manager_id, invited_by = EXCLUDED.invited_by, at = EXCLUDED.at`,
+        [i.email, i.role, i.managerId, i.invitedBy, i.at]);
+    },
+    async deleteInvite(email) { await pool.query('DELETE FROM academy_invites WHERE email = $1', [email]); },
+    async addActivity(a) { await pool.query('INSERT INTO academy_activity (id, actor_id, text, at) VALUES ($1,$2,$3,$4)', [a.id, a.actorId, a.text, a.at]); },
+    async listActivity(limit) {
+      const r = await pool.query('SELECT * FROM academy_activity ORDER BY at DESC LIMIT $1', [limit]);
+      return r.rows.map((x: any) => ({ id: x.id, actorId: x.actor_id ?? null, text: x.text, at: Number(x.at) }));
     },
     async getProgress(userId) {
       const r = await pool.query('SELECT data, updated_at FROM academy_progress WHERE user_id = $1', [userId]);
@@ -121,10 +164,12 @@ async function createPgStore(url: string): Promise<Store> {
 
 /* ---------------- JSON file (local development only; disks on Render free and Vercel are ephemeral) ---------------- */
 async function createFileStore(file: string): Promise<Store> {
-  interface Db { users: UserRecord[]; progress: Record<string, ProgressRecord>; notifications: NotificationRecord[] }
-  let db: Db = { users: [], progress: {}, notifications: [] };
+  interface Db { users: UserRecord[]; progress: Record<string, ProgressRecord>; notifications: NotificationRecord[]; invites: InviteRecord[]; activity: ActivityRecord[] }
+  let db: Db = { users: [], progress: {}, notifications: [], invites: [], activity: [] };
   try { db = JSON.parse(await fs.readFile(file, 'utf8')); } catch { /* new file */ }
   if (!Array.isArray(db.notifications)) db.notifications = [];
+  if (!Array.isArray(db.invites)) db.invites = [];
+  if (!Array.isArray(db.activity)) db.activity = [];
   // Files written before roles existed have no role or manager: treat them as learners.
   for (const u of db.users) { if (!isRole(u.role)) u.role = 'learner'; if (u.managerId === undefined) u.managerId = null; }
   const user = (id: string) => db.users.find((x) => x.id === id);
@@ -150,6 +195,13 @@ async function createFileStore(file: string): Promise<Store> {
       for (const n of db.notifications) if (n.userId === userId && (ids === null || ids.includes(n.id))) n.read = true;
       await persist();
     },
+    async setDisabled(userId, disabled) { const u = user(userId); if (u) { u.disabled = disabled; await persist(); } },
+    async listInvites() { return [...db.invites].sort((a, b) => b.at - a.at); },
+    async getInvite(email) { return db.invites.find((i) => i.email === email) ?? null; },
+    async putInvite(i) { db.invites = [...db.invites.filter((x) => x.email !== i.email), i]; await persist(); },
+    async deleteInvite(email) { db.invites = db.invites.filter((x) => x.email !== email); await persist(); },
+    async addActivity(a) { db.activity.push(a); await persist(); },
+    async listActivity(limit) { return [...db.activity].sort((a, b) => b.at - a.at).slice(0, limit); },
     async getProgress(userId) { const p = db.progress[userId]; return p ? { data: sanitize(p.data), updatedAt: p.updatedAt } : null; },
     async saveProgress(userId, data) { const now = Date.now(); db.progress[userId] = { data, updatedAt: now }; await persist(); return now; },
     async listAll() { return db.users.map((user) => { const p = db.progress[user.id]; return { user, progress: p ? { data: sanitize(p.data), updatedAt: p.updatedAt } : null }; }); },

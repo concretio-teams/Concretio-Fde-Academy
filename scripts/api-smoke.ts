@@ -202,6 +202,36 @@ try {
   check('admins hear when a new member joins', (await boss.call('GET', '/api/notifications')).j?.notifications?.some((x: { text: string; link: string }) => x.text.includes('New Bie') && x.link === '#/users'));
   check('a learner does not get admin notices', !(await pw.call('GET', '/api/notifications')).j?.notifications?.some((x: { text: string }) => x.text.includes('New Bie')));
 
+  // ---- invites ----
+  check('a manager cannot invite', (await lea.call('POST', '/api/admin/invites', { email: 'x1@concret.io', role: 'learner' })).s === 403);
+  check('invite needs a valid email', (await boss.call('POST', '/api/admin/invites', { email: 'nope', role: 'learner' })).s === 400);
+  check('invite respects allowed domains', (await boss.call('POST', '/api/admin/invites', { email: 'a@gmail.com', role: 'learner' })).s === 400);
+  check('cannot invite an existing member', (await boss.call('POST', '/api/admin/invites', { email: 'pat@concret.io', role: 'manager' })).s === 409);
+  check('admin invites with a role and manager', (await boss.call('POST', '/api/admin/invites', { email: 'Invited@concret.io', role: 'manager', managerId: leaId })).s === 201);
+  check('the invite is listed as pending', (await boss.call('GET', '/api/admin/invites')).j?.invites?.some((i: { email: string; role: string }) => i.email === 'invited@concret.io' && i.role === 'manager'));
+  const inv = new Client();
+  await inv.call('POST', '/api/auth/signup', { email: 'invited@concret.io', password: 'longenough1', name: 'Ivy Invited' });
+  const ivy = (await inv.call('GET', '/api/auth/me')).j?.user;
+  check('the invite applies on first sign in', ivy?.role === 'manager' && ivy?.managerId === leaId, JSON.stringify(ivy));
+  check('the invite is no longer pending', !(await boss.call('GET', '/api/admin/invites')).j?.invites?.some((i: { email: string }) => i.email === 'invited@concret.io'));
+  check('the inviter hears the invite was accepted', (await boss.call('GET', '/api/notifications')).j?.notifications?.some((x: { text: string }) => x.text.includes('Ivy Invited accepted your invite')));
+  await boss.call('POST', '/api/admin/invites', { email: 'later@concret.io', role: 'learner' });
+  check('an invite can be cancelled', (await boss.call('DELETE', '/api/admin/invites/later@concret.io')).s === 200 && (await boss.call('DELETE', '/api/admin/invites/later@concret.io')).s === 404);
+
+  // ---- disable and enable ----
+  check('admin cannot disable themselves', (await boss.call('PATCH', `/api/admin/users/${bossId}/status`, { disabled: true })).s === 409);
+  check('a manager cannot disable anyone', (await lea.call('PATCH', `/api/admin/users/${patId}/status`, { disabled: true })).s === 403);
+  check('admin disables pat', (await boss.call('PATCH', `/api/admin/users/${patId}/status`, { disabled: true })).s === 200);
+  check('a disabled person is shut out at once', (await pw.call('GET', '/api/auth/me')).s === 403 && (await pw.call('GET', '/api/progress')).s === 403);
+  check('a disabled person cannot sign in', (await new Client().call('POST', '/api/auth/login', { email: 'pat@concret.io', password: 'longenough1' })).s === 403);
+  check('the member list shows the disabled status', (await boss.call('GET', '/api/admin/users')).j?.users?.find((x: { id: string }) => x.id === patId)?.disabled === true);
+  check('admin enables pat again', (await boss.call('PATCH', `/api/admin/users/${patId}/status`, { disabled: false })).s === 200 && (await pw.call('GET', '/api/auth/me')).s === 200);
+
+  // ---- activity log ----
+  check('a manager cannot read the activity log', (await lea.call('GET', '/api/admin/activity')).s === 403);
+  const log = ((await boss.call('GET', '/api/admin/activity')).j?.activity ?? []).map((a: { text: string }) => a.text).join(' | ');
+  check('the log records role, team, invite, status and joins', ['changed the role of Lea Learner from Learner to Manager', 'set Pat Password to report to Lea Learner', 'invited invited@concret.io as Manager', 'joined from an invite', 'disabled the account of Pat Password', 'cancelled the invite'].every((t) => log.includes(t)), log);
+
   check('role writes need JSON', (await fetch(base + `/api/admin/users/${leaId}/role`, { method: 'PATCH', headers: { 'Content-Type': 'text/plain', Cookie: boss.cookie }, body: 'role=admin' })).status === 415);
 
   // ---- stale progress in a browser must not leak into another account ----

@@ -9,6 +9,7 @@ import { useProgress } from './lib/store';
 import { KnowledgePage, LessonPage, PathPage } from './pages/Learn';
 import { AdminPage } from './pages/Admin';
 import { UsersPage } from './pages/Users';
+import { ActivityPage } from './pages/Activity';
 import { NotificationBell } from './components/Notifications';
 import { JourneyPage } from './pages/Journey';
 import { AuthScreen } from './pages/AuthScreen';
@@ -109,6 +110,7 @@ export function App() {
   else if (a === 'login') page = <LoginPage />;
   else if (a === 'admin') page = <AdminPage />;
   else if (a === 'users') page = <UsersPage />;
+  else if (a === 'activity') page = <ActivityPage />;
   else page = <PageHead title="Page not found"><a href={href()}>Back to dashboard</a></PageHead>;
 
   // The highlight follows the click immediately; the page below catches up without blocking it.

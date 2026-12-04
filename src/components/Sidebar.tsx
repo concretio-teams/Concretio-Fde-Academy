@@ -98,17 +98,25 @@ function SidebarView({ active, open, collapsed, onToggleCollapsed, onHelp }: Pro
         {roleOf(auth.user) === 'admin' && (
           <div className="navgroup">
             <div className="navhead lbl">Admin</div>
-            <a href="#/admin" className={active === 'admin' ? 'active' : ''} title="Cohort progress" aria-current={active === 'admin' ? 'page' : undefined}>
-              <Icon name="chart" /><span className="lbl">Cohort</span>
-            </a>
-            <a href="#/users" className={active === 'users' ? 'active' : ''} title="Members, roles and teams" aria-current={active === 'users' ? 'page' : undefined}>
+            <a href="#/users" className={active === 'users' ? 'active' : ''} title="Members, roles, invites and teams" aria-current={active === 'users' ? 'page' : undefined}>
               <Icon name="users" /><span className="lbl">Members and roles</span>
+            </a>
+            <a href="#/activity" className={active === 'activity' ? 'active' : ''} title="Who changed what" aria-current={active === 'activity' ? 'page' : undefined}>
+              <Icon name="list" /><span className="lbl">Activity log</span>
+            </a>
+          </div>
+        )}
+        {roleOf(auth.user) === 'admin' && (
+          <div className="navgroup">
+            <div className="navhead lbl">Manage</div>
+            <a href="#/admin" className={active === 'admin' ? 'active' : ''} title="Progress of every learner" aria-current={active === 'admin' ? 'page' : undefined}>
+              <Icon name="chart" /><span className="lbl">Cohort overview</span>
             </a>
           </div>
         )}
         {roleOf(auth.user) === 'manager' && (
           <div className="navgroup">
-            <div className="navhead lbl">Manager</div>
+            <div className="navhead lbl">Manage</div>
             <a href="#/admin" className={active === 'admin' ? 'active' : ''} title="Progress of your direct reports" aria-current={active === 'admin' ? 'page' : undefined}>
               <Icon name="chart" /><span className="lbl">My team</span>
             </a>
