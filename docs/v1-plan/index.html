@@ -100,7 +100,7 @@ footer{padding:20px max(5vw,16px) 40px;color:var(--mut);font-size:14px;border-to
 .tk-row[aria-expanded=true] .chev{transform:rotate(90deg)}
 .tk-name .ac{flex:none;font-size:12px;color:var(--mut);font-weight:500}
 .pill{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap}
-.st-open{background:#e3f3e6;color:#1d6b33}.st-review{background:#fff1d1;color:#7a4f00}.st-done{background:#dfe7f5;color:#20407a}
+.st-open{background:#e3f3e6;color:#1d6b33}.st-review{background:#fff1d1;color:#7a4f00}.st-done{background:#dfe7f5;color:#20407a}.st-progress{background:#e6e1f7;color:#45307f}
 .pr-high{color:#c0392b;font-weight:600}.pr-medium{color:#b7791f;font-weight:600}
 .tk-date,.tk-owner{font-size:14px;color:var(--mut);white-space:nowrap}
 .tk-detail{border-top:1px dashed var(--line);padding:12px 16px 16px 60px;background:var(--bg)}
@@ -296,7 +296,7 @@ footer{padding:20px max(5vw,16px) 40px;color:var(--mut);font-size:14px;border-to
     <div class="tk-sum" id="tk-sum"></div>
     <div class="tk-filters">
       <input id="tk-q" type="search" placeholder="Search tickets" aria-label="Search tickets">
-      <select id="tk-st" aria-label="Status"><option value="">All statuses</option><option value="open">Open</option><option value="review">In review</option><option value="done">Done</option></select>
+      <select id="tk-st" aria-label="Status"><option value="">All statuses</option><option value="open">Open</option><option value="progress">In progress</option><option value="review">In review</option><option value="done">Done</option></select>
       <select id="tk-ph" aria-label="Phase"><option value="">All phases</option><option value="1">Phase 1: onboarding gate</option><option value="2">Phase 2: certificates and insights</option></select>
     </div>
     <div class="tk-list" style="margin-top:12px" role="list" aria-label="Tickets">
@@ -356,18 +356,19 @@ footer{padding:20px max(5vw,16px) 40px;color:var(--mut);font-size:14px;border-to
     {id:'IN3-T550',parent:true,name:'Learning Platform v1: roles, admin courses, certificates, insights (deadline 24 Dec)',st:'open',pr:'high',s:'7 Dec',e:'24 Dec',o:'Rajnish Kumar',ph:0,
      d:'Turn the FDE Academy into a learning platform with roles and many courses. FDE becomes one course on it. Built from main only; RBAC built from scratch.',
      ac:['An employee can sign in, see Onboarding and FDE in the catalog, and complete a course','An admin publishes a new course with no code deploy','Each role sees only its own pages and data, enforced on the server','A certificate is issued on completion and verifies at a public link','Learner, manager and admin insights match seeded test data','Existing FDE lessons, quizzes, Salesforce path, cohort page and saved progress keep working','CI green: typecheck, build, test:api']},
-    {id:'IN3-T551',name:'1. RBAC from scratch: roles Admin, Manager, Learner with server checks',st:'review',pr:'high',s:'7 Dec',e:'8 Dec',o:'Rajnish Kumar',ph:1,
-     d:'Built on branch feat/rbac-roles, not merged. Also added: members and roles page with invites, account status, activity log, notifications and profile menu.',
+    {id:'IN3-T551',name:'1. RBAC from scratch: roles Admin, Manager, Learner with server checks',st:'done',pr:'high',s:'7 Dec',e:'8 Dec',o:'Rajnish Kumar',ph:1,
+     d:'Done 4 Dec on branch feat/rbac-roles, not merged yet. Closed in Zoho. Also added: members and roles page with invites, account status, activity log, notifications and profile menu.',
+     ok:[0,1,2,3,4,5,6],
      ac:['A new account is a learner','A learner gets 403 on every /api/admin route, even when calling the API directly','An admin can make someone a manager and assign reports; the manager sees only those reports','An admin cannot demote themselves or an ADMIN_EMAILS account','Changing a role takes effect on the next request with no sign out','Existing users, sessions and progress keep working after the migration','npm run typecheck and npm run test:api pass, with new role checks']},
-    {id:'IN3-T552',name:'2. Courses as data: courses table, FDE registered as course 1',st:'review',pr:'high',s:'9 Dec',e:'11 Dec',o:'Rajnish Kumar',ph:1,
-     d:'The platform holds many courses. FDE content stays in code and is registered as course 1, so existing progress stays valid. Built on branch feat/courses-data (commit ae78c33), not merged. Server only, no screens yet. Also added: quizzes graded on the server so a pass cannot be faked, admin create, edit, publish and archive endpoints, activity log entries and a new course notification. Open: criterion 2 needs the QA before and after comparison.',
-     ok:[0,2,3],
+    {id:'IN3-T552',name:'2. Courses as data: courses table, FDE registered as course 1',st:'done',pr:'high',s:'9 Dec',e:'11 Dec',o:'Rajnish Kumar',ph:1,
+     d:'The platform holds many courses. FDE content stays in code and is registered as course 1, so existing progress stays valid. Built on branch feat/courses-data (commit ae78c33), not merged. Server only, no screens yet. Also added: quizzes graded on the server so a pass cannot be faked, admin create, edit, publish and archive endpoints, activity log entries and a new course notification. Criterion 2 is now proven by an API check that saves a full FDE progress record and reads it back unchanged (commit d66434f). Closed in Zoho 4 Dec.',
+     ok:[0,1,2,3],
      ac:['GET /api/courses returns FDE plus any published admin course; drafts are visible to admins only','An existing learner\'s FDE progress is identical before and after','A learner cannot read a draft course by slug (404)','Typecheck and test:api pass with new course cases']},
-    {id:'IN3-T553',name:'3. Course catalog, course home, profile page and role based menu',st:'review',pr:'high',s:'8 Dec',e:'10 Dec',o:'Rajnish Kumar',ph:1,
-     d:'After sign in, a person lands on a catalog of courses and opens FDE or Onboarding. The menu matches their role. Built on branch feat/course-catalog (commit 277152a), not merged: catalog, course home, lesson reader, server marked quiz, profile page, All courses in the menu. All 4 criteria checked in a browser as learner, manager and admin. To confirm: landing after sign in is still the FDE dashboard, not the catalog.',
+    {id:'IN3-T553',name:'3. Course catalog, course home, profile page and role based menu',st:'done',pr:'high',s:'8 Dec',e:'10 Dec',o:'Rajnish Kumar',ph:1,
+     d:'After sign in, a person lands on a catalog of courses and opens FDE or Onboarding. The menu matches their role. Built on branch feat/course-catalog (commit 277152a), not merged: catalog, course home, lesson reader, server marked quiz, profile page, All courses in the menu. All 4 criteria checked in a browser as learner, manager and admin. Landing after sign in is now a home per role (EXTRA-4). Closed in Zoho 4 Dec.',
      ok:[0,1,2,3],ok_by:'browser',
      ac:['A learner sees only published courses and no admin or team links','A manager sees My team; an admin sees all admin links','Opening FDE from the catalog lands on the existing FDE dashboard with progress intact','Pages work on a phone (360px wide) and in dark and light theme']},
-    {id:'IN3-T554',name:'4. Admin course builder: lessons, quiz, draft and publish',st:'open',pr:'high',s:'11 Dec',e:'14 Dec',o:'Unassigned',ph:1,
+    {id:'IN3-T554',name:'4. Admin course builder: lessons, quiz, draft and publish',st:'progress',pr:'high',s:'11 Dec',e:'14 Dec',o:'Rajnish Kumar',ph:1,
      d:'An admin creates and publishes a course in the browser, with no developer and no deploy. Text, code and links only in v1.',
      ac:['An admin creates a course with 3 lessons and a 5 question quiz, publishes it, and a learner sees it within one refresh','A manager or learner gets 403 on every course write API','Invalid input (empty title, quiz with no correct answer) is refused with a clear message','Editing a published course does not wipe learner progress on it','Typecheck and test:api pass with builder cases']},
     {id:'IN3-T555',name:'5. Onboarding course content entered on staging',st:'open',pr:'high',s:'14 Dec',e:'14 Dec',o:'Content owner (to name)',ph:1,
@@ -412,7 +413,7 @@ footer{padding:20px max(5vw,16px) 40px;color:var(--mut);font-size:14px;border-to
   const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(ticks))}catch(e){}};
   const open=new Set();
   const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const ST={open:'Open',review:'In review',done:'Done'};
+  const ST={open:'Open',progress:'In progress',review:'In review',done:'Done'};
   const status=t=>ticks[t.id]?'done':t.st;
   const met=(t,i)=>!!ticks[t.id+'#'+i]||!!(t.ok&&t.ok.includes(i));
   const acDone=t=>t.ac.filter((_,i)=>met(t,i)).length;
