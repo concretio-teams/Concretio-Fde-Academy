@@ -1,38 +1,60 @@
-# FDE Academy v1 plan
+# Concretio Learning v1 plan
 
-Plan only. No app code is changed by this branch.
+This is a plan only, and no app code changes on this branch. It is based on `main`, and RBAC is built from scratch.
+The FDE Academy becomes a learning platform with roles and many courses. FDE is one course on it.
+The visual version is in `index.html` in this folder.
 
-| Item | Value |
+| Item | Date |
 |---|---|
-| Plan date | Fri 4 Dec 2026 |
-| Hard end | Thu 24 Dec 2026 |
-| Target release | Wed 23 Dec 2026 (24 Dec is the spare day) |
-| Team | 2 developers (Dev A, Dev B), 1 QA |
-| Working days | 14 build days, Mon 7 Dec to Thu 24 Dec (weekends off) |
-| Visual version | `index.html` in this folder (also published as a claude.ai artifact) |
+| Build starts | Mon 7 Dec 2026 |
+| Onboarding live (gate) | Tue 15 Dec |
+| Feature freeze | Mon 21 Dec |
+| Release | Wed 23 Dec (24 Dec is spare) |
+| Team | 2 dev (Dev A backend, Dev B frontend), 1 QA |
+| Load | 39 of 42 person days |
 
-## What v1 delivers
+## Do first: what learners need to start onboarding (by Tue 15 Dec)
 
-- Role based access control with three profiles: Admin, Manager, Learner.
-- New course add by an Admin, in the browser, without a code deploy.
-- Certificate generation with a public verify page.
-- More insight tracking for learners, managers and admins.
-- A profile page and a role aware home for each profile.
+| # | Item | Owner | Dates |
+|---|---|---|---|
+| 1 | Roles from scratch: `role` column (admin, manager, learner), `manager_id`, server role checks, admins seeded from `ADMIN_EMAILS`, admin user page | Dev A, Dev B | Mon 7 to Tue 8 |
+| 2 | `courses` table in both stores. FDE content is registered as course 1 with no content change, so existing progress stays valid | Dev A | Wed 9 to Fri 11 |
+| 3 | Catalog, course home, role aware menu, profile page | Dev B | Tue 8 to Thu 10 |
+| 4 | Admin course builder: lessons (text, code, links), one quiz, draft, publish | Dev A API, Dev B UI | Fri 11 to Mon 14 |
+| 5 | Onboarding content entered on staging | Content owner | Mon 14 |
+| 6 | Role matrix, onboarding run as a learner, backup, migrate, release | QA, Dev A | Tue 15 |
 
-## Documents
+Gate: every employee can sign in, see Onboarding and FDE in the catalog, and start onboarding.
 
-| File | Content |
+## Phase 2 (Wed 16 to Mon 21 Dec)
+
+- **Certificate generation:** issued on course completion, with a credential ID, a public `/verify/:id` page and admin revoke.
+- **Learner insights:** time spent, quiz accuracy and completion. Learners get My insights, managers get a team view of their direct reports, and admins get an org view and CSV.
+
+Not in v1: learning paths, rule based assignment, Zoho People sync, due dates and reminders, badges.
+
+## Effort (person days)
+
+| Work | Dev A | Dev B | QA | Total |
+|---|---:|---:|---:|---:|
+| Roles and profiles | 2 | 1 | 3 | 6 |
+| Courses table, catalog, FDE as course 1 | 3 | 3 | 2 | 8 |
+| Admin course builder | 1 | 2 | 1 | 4 |
+| Onboarding launch | 1 | 1 | 1 | 3 |
+| Certificates | 2 | 2 | 2 | 6 |
+| Insights | 2 | 2 | 1 | 5 |
+| Regression, fixes, release | 2 | 2 | 3 | 7 |
+| **Committed** | **13** | **13** | **13** | **39** |
+
+There is no new infrastructure cost. The estimates are a judgement call, so the devs should confirm them on Mon 7 Dec.
+If anything slips, cut the insights team and org views first. Never cut QA time or the onboarding gate.
+
+## Decide by Mon 7 Dec
+
+| Decision | Suggested |
 |---|---|
-| `01-current-state.md` | What the repo does today and what that means for v1 |
-| `02-scope-and-roles.md` | In scope, out of scope, role permission matrix, mockup mapping |
-| `03-timeline-and-effort.md` | Day by day plan for Dev A, Dev B and QA, person day totals |
-| `04-data-model-and-api.md` | New tables, endpoints, and the changes to existing code |
-| `05-risks-and-decisions.md` | Risks, open decisions, definition of done |
-
-## Five things to know first
-
-- RBAC is already built on branch `feat/sso-rbac` (roles, Google SSO, encryption). It is behind `main` and conflicts with the cohort page rewrite. Landing it is the first job, not a rewrite.
-- The cohort redesign (`feat/cohort-redesign`) must merge to `main` before day 1, or both devs lose a day to conflicts.
-- Course content is static TypeScript today. Admin added courses need a database table and a renderer, which is the biggest item (7 dev days).
-- Certificates exist as printable pages for the Salesforce levels and the final exam. v1 adds issue records, credential IDs and a public verify page.
-- 25 dev days and 13 QA days are committed against 28 and 14 available. The 4 spare days (3 dev, 1 QA) are the only protection against surprises.
+| Who writes the onboarding content | HR or the people team, delivered by Fri 11 |
+| Who sets each person's manager | Admin, by hand in v1 |
+| What earns a certificate | Every lesson done and the quiz passed |
+| Certificate format | Page with print to PDF |
+| Who can sign in | Company Google accounts only (`ALLOWED_EMAIL_DOMAINS`) |
