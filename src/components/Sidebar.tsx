@@ -33,11 +33,14 @@ interface Props {
   active: string; // key of the highlighted page, updates immediately on click
   open: boolean; // mobile drawer
   collapsed: boolean;
+  /** The sidebar is unlocked (collapsed to a rail) but open for now because the pointer is over it. */
+  peeking?: boolean;
   onToggleCollapsed: () => void;
+  onPeek?: (on: boolean) => void;
   onHelp: () => void;
 }
 
-function SidebarView({ active, open, collapsed, onToggleCollapsed, onHelp }: Props) {
+function SidebarView({ active, open, collapsed, peeking = false, onToggleCollapsed, onPeek, onHelp }: Props) {
   const p = useProgress();
   const auth = useAuth();
   const o = overall(p);
@@ -58,14 +61,16 @@ function SidebarView({ active, open, collapsed, onToggleCollapsed, onHelp }: Pro
   // "Start here" is for the first visit only. Once a level is picked or a lesson opened it only adds noise.
   const started = !!p.track || Object.keys(p.lessonsViewed).length > 0 || o.done > 0;
   return (
-    <aside className={`sidebar ${open ? 'open' : ''}`} aria-label="Main navigation">
+    <aside className={`sidebar ${open ? 'open' : ''}`} aria-label="Main navigation" onMouseEnter={() => onPeek?.(true)} onMouseLeave={() => onPeek?.(false)}>
       <div className="brand">
         <a href="#/" className="brandlink" aria-label="Concretio FDE Academy, home">
           <img className="logo-full" src={LOGO_FULL} alt="Concretio" height={26} />
           <img className="logo-mark" src={LOGO_MARK} alt="Concretio" width={30} height={30} />
         </a>
-        <button className="iconbtn collapse-btn" onClick={onToggleCollapsed} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={`${collapsed ? 'Expand' : 'Collapse'} sidebar ([)`}>
-          <Icon name={collapsed ? 'chevronsRight' : 'chevronsLeft'} />
+        <button className="iconbtn collapse-btn" onClick={onToggleCollapsed}
+          aria-label={collapsed || peeking ? 'Lock the sidebar open' : 'Unlock: collapse the sidebar, open it on hover'}
+          title={collapsed || peeking ? 'Lock the sidebar open ([)' : 'Collapse; it opens when you hover ([)'}>
+          <Icon name={collapsed || peeking ? 'chevronsRight' : 'chevronsLeft'} />
         </button>
       </div>
       <div className="product lbl">FDE Academy</div>

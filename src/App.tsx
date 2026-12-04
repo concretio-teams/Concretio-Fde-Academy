@@ -49,6 +49,16 @@ export function App() {
 
   const toggleCollapsed = useCallback(() => setCollapsed((c) => { const n = !c; try { localStorage.setItem(COLLAPSE_KEY, n ? '1' : '0'); } catch { /* ignore */ } return n; }), []);
   const openHelp = useCallback(() => setHelp(true), []);
+  // Unlocked sidebar: a slim rail that opens over the page while the pointer is on it (after a short delay, so
+  // passing over it does not flicker). The arrow button locks it open or unlocks it again.
+  const [peek, setPeek] = useState(false);
+  const peekTimer = useRef<ReturnType<typeof setTimeout>>();
+  const onPeek = useCallback((on: boolean) => {
+    clearTimeout(peekTimer.current);
+    if (!window.matchMedia('(hover: hover) and (min-width: 861px)').matches) return;
+    peekTimer.current = setTimeout(() => setPeek(on), on ? 120 : 220);
+  }, []);
+  const lockToggle = useCallback(() => { clearTimeout(peekTimer.current); setPeek(false); toggleCollapsed(); }, [toggleCollapsed]);
   const progressRef = useRef(p);
   progressRef.current = p;
 
@@ -117,7 +127,7 @@ export function App() {
   const activeRoute = now[0];
   const active = activeRoute === 'lesson' ? 'path' : activeRoute ?? '';
   return (
-    <div className={`app ${collapsed ? 'collapsed' : ''}`}>
+    <div className={`app${collapsed ? ' rail' : ''}${collapsed && !peek ? ' collapsed' : ''}${collapsed && peek ? ' peek' : ''}`}>
       <div className="mobilebar">
         <button className="iconbtn" onClick={() => setOpen(!open)} aria-label="Menu" aria-expanded={open}><Icon name="menu" size={20} /></button>
         <a href="#/" className="mobilebrand" aria-label="Concretio FDE Academy, home"><img src={LOGO_FULL} alt="Concretio" height={22} /><span>FDE Academy</span></a>
@@ -126,7 +136,7 @@ export function App() {
         <NotificationBell />
         <a className="btn sm primary" href="#/login">{auth.status === 'user' ? 'Account' : 'Sign in'}</a>
       </div>
-      <Sidebar active={active} open={open} collapsed={collapsed} onToggleCollapsed={toggleCollapsed} onHelp={openHelp} />
+      <Sidebar active={active} open={open} collapsed={collapsed && !peek} peeking={collapsed && peek} onToggleCollapsed={lockToggle} onPeek={onPeek} onHelp={openHelp} />
       {open && <div className="scrim" onClick={() => setOpen(false)} />}
       <main className="main"><NotificationBell className="notif-desk" />{page}</main>
       <SearchPalette />

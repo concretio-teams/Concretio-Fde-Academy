@@ -807,3 +807,16 @@ tr.mbroff .mbrwho b { color: var(--muted); }
 .profswitch.on i { transform: translateX(14px); }
 @media (prefers-reduced-motion: reduce) { .profswitch, .profswitch i { transition: none; } }
 .app.collapsed .profchev { display: none; }
+
+/* Unlocked sidebar: a 72px rail that opens over the page on hover. Locking it (arrow button) makes it a full column. */
+.app.rail { grid-template-columns: 72px minmax(0, 1fr); }
+.app.rail .sidebar { width: 72px; z-index: 45; transition: width .22s ease, box-shadow .22s ease; }
+.app.peek .sidebar { width: 264px; box-shadow: 10px 0 32px rgba(10, 15, 25, .22); }
+.app.peek .sidebar .lbl, .app.peek .sidebar .navhead, .app.peek .sidebar .product { animation: sidefade .2s ease both; }
+@keyframes sidefade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .app.rail .sidebar { transition: none; } .app.peek .sidebar .lbl, .app.peek .sidebar .navhead, .app.peek .sidebar .product { animation: none; } }
+@media (max-width: 860px) {
+  .app.rail { grid-template-columns: minmax(0, 1fr); }
+  .app.rail .sidebar, .app.peek .sidebar { width: 284px; transition: transform .2s ease; }
+  .app.rail .sidebar:not(.open) { box-shadow: none; }
+}
