@@ -322,8 +322,9 @@ footer{padding:20px max(5vw,16px) 40px;color:var(--mut);font-size:14px;border-to
      d:'The platform holds many courses. FDE content stays in code and is registered as course 1, so existing progress stays valid. Built on branch feat/courses-data (commit ae78c33), not merged. Server only, no screens yet. Also added: quizzes graded on the server so a pass cannot be faked, admin create, edit, publish and archive endpoints, activity log entries and a new course notification. Open: criterion 2 needs the QA before and after comparison.',
      ok:[0,2,3],
      ac:['GET /api/courses returns FDE plus any published admin course; drafts are visible to admins only','An existing learner\'s FDE progress is identical before and after','A learner cannot read a draft course by slug (404)','Typecheck and test:api pass with new course cases']},
-    {id:'IN3-T553',name:'3. Course catalog, course home, profile page and role based menu',st:'open',pr:'high',s:'8 Dec',e:'10 Dec',o:'Unassigned',ph:1,
-     d:'After sign in, a person lands on a catalog of courses and opens FDE or Onboarding. The menu matches their role.',
+    {id:'IN3-T553',name:'3. Course catalog, course home, profile page and role based menu',st:'review',pr:'high',s:'8 Dec',e:'10 Dec',o:'Unassigned',ph:1,
+     d:'After sign in, a person lands on a catalog of courses and opens FDE or Onboarding. The menu matches their role. Built on branch feat/course-catalog (commit 277152a), not merged: catalog, course home, lesson reader, server marked quiz, profile page, All courses in the menu. All 4 criteria checked in a browser as learner, manager and admin. To confirm: landing after sign in is still the FDE dashboard, not the catalog.',
+     ok:[0,1,2,3],ok_by:'browser',
      ac:['A learner sees only published courses and no admin or team links','A manager sees My team; an admin sees all admin links','Opening FDE from the catalog lands on the existing FDE dashboard with progress intact','Pages work on a phone (360px wide) and in dark and light theme']},
     {id:'IN3-T554',name:'4. Admin course builder: lessons, quiz, draft and publish',st:'open',pr:'high',s:'11 Dec',e:'14 Dec',o:'Unassigned',ph:1,
      d:'An admin creates and publishes a course in the browser, with no developer and no deploy. Text, code and links only in v1.',
@@ -368,7 +369,7 @@ footer{padding:20px max(5vw,16px) 40px;color:var(--mut);font-size:14px;border-to
         +'<span class="tk-meta">'+esc(t.id)+', '+esc(t.s)+' to '+esc(t.e)+', '+esc(t.o)+'</span>'
         +'</div>';
       const body=x?'<div class="tk-detail"><p>'+esc(t.d)+'</p><b style="font-size:14px">Acceptance criteria</b><ul class="tk-ac">'
-        +t.ac.map((c,i)=>'<li><label><input type="checkbox" data-a="'+esc(t.id+'#'+i)+'"'+(met(t,i)?' checked':'')+(t.ok&&t.ok.includes(i)?' disabled':'')+'><span>'+esc(c)+(t.ok&&t.ok.includes(i)?' <em class="tk-ok">Passed in test:api</em>':'')+'</span></label></li>').join('')
+        +t.ac.map((c,i)=>'<li><label><input type="checkbox" data-a="'+esc(t.id+'#'+i)+'"'+(met(t,i)?' checked':'')+(t.ok&&t.ok.includes(i)?' disabled':'')+'><span>'+esc(c)+(t.ok&&t.ok.includes(i)?' <em class="tk-ok">'+(t.ok_by==='browser'?'Checked in browser':'Passed in test:api')+'</em>':'')+'</span></label></li>').join('')
         +'</ul></div>':'';
       return head+body;
     }).join('')||'<p style="padding:16px;color:var(--mut)">No ticket matches these filters.</p>';
