@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SearchPalette, ShortcutsHelp, modKey, setSearchOpen } from './components/SearchPalette';
 import { Sidebar, LOGO_FULL } from './components/Sidebar';
-import { MiniTree, TreeOverlay, openTree } from './components/Tree';
-import { initAuth, useAuth } from './lib/auth';
+import { TreeOverlay } from './components/Tree';
+import { CourseBar } from './components/CourseBar';
+import { initAuth, roleOf, useAuth } from './lib/auth';
 import { href, useRouteState } from './lib/router';
-import { nextAction, overall } from './lib/stats';
+import { nextAction } from './lib/stats';
 import { useProgress } from './lib/store';
 import { KnowledgePage, LessonPage, PathPage } from './pages/Learn';
 import { AdminPage } from './pages/Admin';
 import { UsersPage } from './pages/Users';
 import { ActivityPage } from './pages/Activity';
 import { CatalogPage, CoursePage, ProfilePage } from './pages/Courses';
+import { AdminHome, TeamPage } from './pages/Dashboards';
 import { NotificationBell } from './components/Notifications';
 import { isFdeRoute } from './lib/fde';
 import { JourneyPage } from './pages/Journey';
@@ -102,8 +104,11 @@ export function App() {
   // never to a new joiner who only takes Onboarding.
   if (auth.status === 'user' && !p.profile.done && isFdeRoute(a)) return <Onboarding />;
 
+  // Each person lands on the home that fits their role: a learner on their courses, a manager on their team,
+  // an admin on the health of the academy.
+  const role = roleOf(auth.user);
   let page;
-  if (!a) page = <CatalogPage />;
+  if (!a) page = auth.status !== 'user' ? <CatalogPage home /> : role === 'admin' ? <AdminHome /> : role === 'manager' ? <TeamPage home /> : <CatalogPage home />;
   else if (a === 'fde') page = <Dashboard />;
   else if (a === 'start') page = <StartPage />;
   else if (a === 'glossary') page = <GlossaryPage />;
@@ -123,6 +128,7 @@ export function App() {
   else if (a === 'progress') page = <ProgressPage />;
   else if (a === 'login') page = <LoginPage />;
   else if (a === 'admin') page = <AdminPage />;
+  else if (a === 'team') page = <TeamPage teamId={b} />;
   else if (a === 'users') page = <UsersPage />;
   else if (a === 'activity') page = <ActivityPage />;
   else if (a === 'courses' && b) page = <CoursePage key={b} slug={b} part={c} sub={route[3]} />;
@@ -132,20 +138,25 @@ export function App() {
 
   // The highlight follows the click immediately; the page below catches up without blocking it.
   const activeRoute = now[0];
-  const active = activeRoute === 'lesson' ? 'path' : activeRoute === 'courses' && !now[1] ? '' : activeRoute ?? '';
+  const active = activeRoute ?? '';
+  const inFde = isFdeRoute(a);
   return (
     <div className={`app${collapsed ? ' rail' : ''}${collapsed && !peek ? ' collapsed' : ''}${collapsed && peek ? ' peek' : ''}`}>
       <div className="mobilebar">
         <button className="iconbtn" onClick={() => setOpen(!open)} aria-label="Menu" aria-expanded={open}><Icon name="menu" size={20} /></button>
         <a href="#/" className="mobilebrand" aria-label="Concretio Academy, home"><img src={LOGO_FULL} alt="Concretio" height={22} /><span>Academy</span></a>
         <button className="iconbtn" onClick={() => setSearchOpen(true)} aria-label="Search"><Icon name="search" size={20} /></button>
-        <button className="iconbtn" data-tree-target onClick={() => openTree('view')} aria-label="My growth tree"><MiniTree pct={overall(p).pct} size={24} /></button>
         <NotificationBell />
-        <a className="btn sm primary" href="#/login">{auth.status === 'user' ? 'Account' : 'Sign in'}</a>
+        {auth.status !== 'user' && <a className="btn sm primary" href="#/login">Sign in</a>}
       </div>
       <Sidebar active={active} activeSub={now[1]} open={open} collapsed={collapsed && !peek} peeking={collapsed && peek} onToggleCollapsed={lockToggle} onPeek={onPeek} onHelp={openHelp} />
       {open && <div className="scrim" onClick={() => setOpen(false)} />}
-      <main className="main"><NotificationBell className="notif-desk" />{page}</main>
+      <main className="main">
+        <NotificationBell className="notif-desk" />
+        {inFde && <CourseBar active={now[0]!} />}
+        {/* A short fade when moving between sections; pages inside one section keep their state. */}
+        <div className="page-enter" key={inFde ? 'fde' : a ?? ''}>{page}</div>
+      </main>
       <SearchPalette />
       <TreeOverlay />
       {help && <ShortcutsHelp onClose={() => setHelp(false)} />}

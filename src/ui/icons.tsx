@@ -22,6 +22,9 @@ const PATHS: Record<string, string> = {
   home: 'M4 11l8-7 8 7 M6 9.5V20h4.5v-5.5h3V20H18V9.5',
   check: 'M5 12.5l4.5 4.5L19 7.5',
   bell:'M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15z M10 20.5a2.2 2.2 0 0 0 4 0',
+  mail: 'M4 6h16v12H4z M4 7l8 6 8-6',
+  more: 'M6 12h.01 M12 12h.01 M18 12h.01',
+  chevronDown: 'M6 9l6 6 6-6',
   users: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M3 20a6 6 0 0 1 12 0 M16 4.5a3.5 3.5 0 0 1 0 6.5 M18 14.5a6 6 0 0 1 3 5.5',
 };
 

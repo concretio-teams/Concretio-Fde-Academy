@@ -84,8 +84,9 @@ export function Dashboard() {
   const fresh = o.done === 0 && Object.keys(p.lessonsViewed).length === 0;
   const rules = (
     <>
-      <h2>Five rules for every session</h2>
-      <div className="grid c4" style={{ marginBottom: 24 }}>
+      <details className="moremods rules">
+      <summary>Five rules for every session</summary>
+      <div className="grid c4" style={{ marginTop: 10 }}>
         {[
           ['Plan before code', 'Use plan mode and agree the approach first.'],
           ['Tests decide done', 'Green checks, not confident prose, finish a task.'],
@@ -96,6 +97,7 @@ export function Dashboard() {
           <Card key={t}><b>{t}</b><div className="small muted">{d}</div></Card>
         ))}
       </div>
+      </details>
     </>
   );
   if (fresh && plan) return (
@@ -173,10 +175,10 @@ export function Dashboard() {
         <h2 style={{ margin: '16px 0 8px' }}>Achievements</h2>
         {p.final?.passed && <a className="btn sm primary" href={href('certificate', 'final')}>View your certificate</a>}
       </div>
-      <div className="grid c4">
+      <div className="grid c4 achs">
         {ach.map((a) => (
-          <Card key={a.id} className={a.got ? '' : 'lock'}>
-            <div style={{ fontSize: '1.5rem' }}>{a.got ? '★' : '☆'}</div>
+          <Card key={a.id} className={a.got ? 'got' : 'lock'}>
+            <div className="achstar" aria-hidden="true">{a.got ? '★' : '☆'}</div>
             <b>{a.name}</b>
             <div className="small muted">{a.desc}</div>
           </Card>
