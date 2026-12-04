@@ -11,7 +11,9 @@ export const isRole = (v: unknown): v is Role => typeof v === 'string' && (ROLES
 // passwordHash is only set on accounts created before Google sign in. New accounts have none.
 // role is the stored role (learner by default). managerId points at the person's manager, if any.
 // disabled accounts cannot sign in or use the API; their progress is kept.
-export interface UserRecord { id: string; email: string; name: string; passwordHash: string | null; googleSub: string | null; createdAt: number; role?: Role; managerId?: string | null; disabled?: boolean }
+// envAdminDone: ADMIN_EMAILS has already made this account an admin once. From then on the stored role decides,
+// so another admin can change it in the app without a config change or a restart.
+export interface UserRecord { id: string; email: string; name: string; passwordHash: string | null; googleSub: string | null; createdAt: number; role?: Role; managerId?: string | null; disabled?: boolean; envAdminDone?: boolean }
 export interface ProgressRecord { data: ProgressData; updatedAt: number }
 // One message in a person's notification panel. link is an in-app hash route such as #/users.
 export interface NotificationRecord { id: string; userId: string; text: string; link: string | null; at: number; read: boolean }
@@ -27,9 +29,12 @@ export interface Store {
   createUser(u: UserRecord): Promise<void>;
   setGoogleSub(userId: string, sub: string): Promise<void>;
   setRole(userId: string, role: Role): Promise<void>;
+  /** Stores the admin role given by ADMIN_EMAILS and marks it as given, so it is applied only once. */
+  claimEnvAdmin(userId: string): Promise<void>;
   setManager(userId: string, managerId: string | null): Promise<void>;
   getProgress(userId: string): Promise<ProgressRecord | null>;
-  saveProgress(userId: string, data: ProgressData): Promise<number>;
+  /** Saves progress. at sets the last active time (the demo seed uses it); it defaults to now. */
+  saveProgress(userId: string, data: ProgressData, at?: number): Promise<number>;
   listAll(): Promise<{ user: UserRecord; progress: ProgressRecord | null }[]>;
   addNotifications(list: NotificationRecord[]): Promise<void>;
   listNotifications(userId: string, limit: number): Promise<NotificationRecord[]>;
@@ -94,6 +99,7 @@ async function createPgStore(url: string): Promise<Store> {
     );
     CREATE INDEX IF NOT EXISTS academy_notifications_user_at ON academy_notifications (user_id, at DESC);
     ALTER TABLE academy_users ADD COLUMN IF NOT EXISTS disabled BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE academy_users ADD COLUMN IF NOT EXISTS env_admin_done BOOLEAN NOT NULL DEFAULT FALSE;
     CREATE TABLE IF NOT EXISTS academy_invites (
       email TEXT PRIMARY KEY,
       role TEXT NOT NULL,
@@ -128,7 +134,7 @@ async function createPgStore(url: string): Promise<Store> {
   const note = (r: any): NotificationRecord => ({ id: r.id, userId: r.user_id, text: r.text, link: r.link ?? null, at: Number(r.at), read: !!r.read });
   const row = (r: any): UserRecord => ({
     id: r.id, email: r.email, name: r.name, passwordHash: r.password_hash ?? null, googleSub: r.google_sub ?? null, createdAt: Number(r.created_at),
-    role: isRole(r.role) ? r.role : 'learner', managerId: r.manager_id ?? null, disabled: !!r.disabled,
+    role: isRole(r.role) ? r.role : 'learner', managerId: r.manager_id ?? null, disabled: !!r.disabled, envAdminDone: !!r.env_admin_done,
   });
   return {
     kind: 'postgres',
@@ -139,6 +145,7 @@ async function createPgStore(url: string): Promise<Store> {
     },
     async setGoogleSub(userId, sub) { await pool.query('UPDATE academy_users SET google_sub = $2 WHERE id = $1', [userId, sub]); },
     async setRole(userId, role) { await pool.query('UPDATE academy_users SET role = $2 WHERE id = $1', [userId, role]); },
+    async claimEnvAdmin(userId) { await pool.query("UPDATE academy_users SET role = 'admin', env_admin_done = TRUE WHERE id = $1", [userId]); },
     async setManager(userId, managerId) { await pool.query('UPDATE academy_users SET manager_id = $2 WHERE id = $1', [userId, managerId]); },
     async addNotifications(list) {
       for (const n of list) await pool.query('INSERT INTO academy_notifications (id, user_id, text, link, at, read) VALUES ($1,$2,$3,$4,$5,$6)', [n.id, n.userId, n.text, n.link, n.at, n.read]);
@@ -184,8 +191,8 @@ async function createPgStore(url: string): Promise<Store> {
       const r = await pool.query('SELECT u.*, p.data AS pdata, p.updated_at AS pupdated FROM academy_users u LEFT JOIN academy_progress p ON p.user_id = u.id ORDER BY u.created_at');
       return r.rows.map((x: any) => ({ user: row(x), progress: x.pdata ? { data: sanitize(x.pdata), updatedAt: Number(x.pupdated) } : null }));
     },
-    async saveProgress(userId, data) {
-      const now = Date.now();
+    async saveProgress(userId, data, at) {
+      const now = at ?? Date.now();
       await pool.query(
         `INSERT INTO academy_progress (user_id, data, updated_at) VALUES ($1, $2, $3)
          ON CONFLICT (user_id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
@@ -223,6 +230,7 @@ async function createFileStore(file: string): Promise<Store> {
     async createUser(u) { db.users.push({ ...u, role: u.role ?? 'learner', managerId: u.managerId ?? null }); await persist(); },
     async setGoogleSub(userId, sub) { const u = user(userId); if (u) { u.googleSub = sub; await persist(); } },
     async setRole(userId, role) { const u = user(userId); if (u) { u.role = role; await persist(); } },
+    async claimEnvAdmin(userId) { const u = user(userId); if (u) { u.role = 'admin'; u.envAdminDone = true; await persist(); } },
     async setManager(userId, managerId) { const u = user(userId); if (u) { u.managerId = managerId; await persist(); } },
     async addNotifications(list) { db.notifications.push(...list); await persist(); },
     async listNotifications(userId, limit) { return db.notifications.filter((n) => n.userId === userId).sort((a, b) => b.at - a.at).slice(0, limit); },
@@ -243,7 +251,7 @@ async function createFileStore(file: string): Promise<Store> {
     async getCourseBySlug(slug) { const c = db.courses.find((x) => x.slug === slug); return c ? structuredClone(c) : null; },
     async putCourse(c) { db.courses = [...db.courses.filter((x) => x.id !== c.id), structuredClone(c)]; await persist(); },
     async getProgress(userId) { const p = db.progress[userId]; return p ? { data: sanitize(p.data), updatedAt: p.updatedAt } : null; },
-    async saveProgress(userId, data) { const now = Date.now(); db.progress[userId] = { data, updatedAt: now }; await persist(); return now; },
+    async saveProgress(userId, data, at) { const now = at ?? Date.now(); db.progress[userId] = { data, updatedAt: now }; await persist(); return now; },
     async listAll() { return db.users.map((user) => { const p = db.progress[user.id]; return { user, progress: p ? { data: sanitize(p.data), updatedAt: p.updatedAt } : null }; }); },
   };
 }

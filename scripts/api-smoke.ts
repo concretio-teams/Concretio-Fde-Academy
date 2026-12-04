@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { emptyProgress, isForeignLocal, type ProgressData } from '../shared/progress';
+import { seedRefusal } from './seed-guard';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'academy-smoke-'));
 const DATA_FILE = path.join(dir, 'db.json');
@@ -285,6 +286,40 @@ try {
   check('the profile needs a session', (await new Client().call('GET', '/api/profile')).s === 401);
   const clog = ((await boss.call('GET', '/api/admin/activity')).j?.activity ?? []).map((a: { text: string }) => a.text).join(' | ');
   check('the log records course create, edit, publish and archive', ['created the course Security basics', 'edited the course Security basics 2025', 'published the course Security basics', 'archived the course'].every((t) => clog.includes(t)), clog);
+
+  // ---- dashboards: the cohort carries role and manager, the admin overview sums up the platform ----
+  const coh = (await boss.call('GET', '/api/admin/cohort')).j?.learners ?? [];
+  const ivyRow = coh.find((x: { email: string }) => x.email === 'invited@concret.io');
+  check('the cohort carries role and manager for the dashboards', ivyRow?.role === 'manager' && ivyRow?.managerId === leaId && ivyRow?.disabled === false, JSON.stringify(ivyRow && { role: ivyRow.role, managerId: ivyRow.managerId }));
+  check('a learner cannot read the admin overview', (await pw.call('GET', '/api/admin/overview')).s === 403);
+  check('a manager cannot read the admin overview', (await lea.call('GET', '/api/admin/overview')).s === 403);
+  check('the admin overview needs a session', (await new Client().call('GET', '/api/admin/overview')).s === 401);
+  const ov = await boss.call('GET', '/api/admin/overview');
+  const allUsers = (await boss.call('GET', '/api/admin/users')).j?.users ?? [];
+  check('the admin overview counts members by role', ov.s === 200 && ov.j?.members?.total === allUsers.length && ov.j?.members?.admin >= 1 && ov.j?.members?.manager >= 2 && ov.j?.members?.admin + ov.j?.members?.manager + ov.j?.members?.learner === ov.j?.members?.active, JSON.stringify(ov.j?.members));
+  const sec = ov.j?.courses?.find((c: { slug: string }) => c.slug === 'security-basics');
+  check('the admin overview shows course health', sec?.status === 'archived' && sec?.enrolled === 1 && sec?.quizTakers === 1 && sec?.quizPassed === 1 && sec?.avgScore === 100 && ov.j?.courses?.some((c: { slug: string; quizPassed: number }) => c.slug === 'onboarding' && c.quizPassed === 1), JSON.stringify(sec));
+  check('the admin overview lists teams with report counts', ov.j?.teams?.some((t: { name: string; reports: number }) => t.name === 'Lea Learner' && t.reports === 1), JSON.stringify(ov.j?.teams));
+  check('the admin overview has recent activity and invites', Array.isArray(ov.j?.activity) && ov.j.activity.length > 0 && ov.j.activity.length <= 6 && typeof ov.j?.invites?.pending === 'number');
+  check('the admin overview never leaks secrets', !JSON.stringify(ov.j).includes('$2a$') && !JSON.stringify(ov.j).includes('g-lea') && !JSON.stringify(ov.j).includes('passwordHash'));
+
+  // ---- ADMIN_EMAILS only bootstraps the first admins: after that, roles are managed in the app with no restart ----
+  check('an ADMIN_EMAILS admin is stored as an admin', allUsers.find((x: { id: string }) => x.id === bossId)?.role === 'admin');
+  check('admin makes lea an admin', (await boss.call('PATCH', `/api/admin/users/${leaId}/role`, { role: 'admin' })).s === 200);
+  check('another admin can demote an ADMIN_EMAILS admin in the app', (await lea.call('PATCH', `/api/admin/users/${bossId}/role`, { role: 'learner' })).s === 200);
+  check('the demotion applies at once, ADMIN_EMAILS does not bring it back', (await boss.call('GET', '/api/auth/me')).j?.user?.role === 'learner' && (await boss.call('GET', '/api/admin/users')).s === 403);
+  check('and a signed in again ADMIN_EMAILS account stays demoted', (await (async () => { const b2 = new Client(); await b2.google('boss'); return (await b2.call('GET', '/api/auth/me')).j?.user?.role; })()) === 'learner');
+  check('an ADMIN_EMAILS account can be made admin again in the app', (await lea.call('PATCH', `/api/admin/users/${bossId}/role`, { role: 'admin' })).s === 200 && (await boss.call('GET', '/api/admin/users')).s === 200);
+  check('the second admin is turned back into a manager', (await boss.call('PATCH', `/api/admin/users/${leaId}/role`, { role: 'manager' })).s === 200);
+  check('the log notes the ADMIN_EMAILS bootstrap', ((await boss.call('GET', '/api/admin/activity')).j?.activity ?? []).some((a: { text: string }) => a.text.includes('became an admin through ADMIN_EMAILS')));
+
+  // ---- demo seed: local only ----
+  check('demo seed refuses NODE_ENV=production', !!seedRefusal({ NODE_ENV: 'production' }, []) && !!seedRefusal({ NODE_ENV: 'production' }, ['--allow-remote']));
+  check('demo seed refuses a hosted platform', !!seedRefusal({ VERCEL: '1' }, []) && !!seedRefusal({ RENDER: 'true' }, []) && !!seedRefusal({ FLY_APP_NAME: 'x' }, []));
+  check('demo seed refuses a remote database without the flag', !!seedRefusal({ DATABASE_URL: 'postgres://u:p@db.example.neon.tech/app' }, []));
+  check('demo seed allows a remote database with the flag', seedRefusal({ DATABASE_URL: 'postgres://u:p@staging.example.com/app' }, ['--allow-remote']) === null);
+  check('demo seed allows a local database and the file store', seedRefusal({ DATABASE_URL: 'postgres://u:p@localhost:5433/academy' }, []) === null && seedRefusal({ DATABASE_URL: 'postgresql://u:p@127.0.0.1/academy' }, []) === null && seedRefusal({}, []) === null);
+  check('demo seed refuses a database URL it cannot read', !!seedRefusal({ DATABASE_URL: 'not a url' }, []));
 
   // ---- stale progress in a browser must not leak into another account ----
   const done = (): ProgressData => ({ ...emptyProgress('light'), profile: { ...emptyProgress('light').profile, done: true } });

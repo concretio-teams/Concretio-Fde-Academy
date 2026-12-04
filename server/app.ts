@@ -23,11 +23,22 @@ const allowedDomains = () =>
   (process.env.ALLOWED_EMAIL_DOMAINS || '').split(',').map((d) => d.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
 
 const adminEmails = () => (process.env.ADMIN_EMAILS || '').split(',').map((d) => d.trim().toLowerCase()).filter(Boolean);
-// ADMIN_EMAILS is the bootstrap: those people are always admins and cannot be demoted, so nobody gets locked out.
-// Everyone else has the role stored on their account (learner by default).
-const pinnedAdmin = (u: UserRecord) => adminEmails().includes(u.email);
-const roleOf = (u: UserRecord): Role => (pinnedAdmin(u) ? 'admin' : u.role ?? 'learner');
+// ADMIN_EMAILS is only the bootstrap for the first admins. The first time such an account is seen, the admin role is
+// stored on it (claimEnvAdmin) and from then on the stored role decides, like for everyone else. So any admin can
+// promote or demote anyone in the app, at once, with no config change and no restart.
+// Lock out is still impossible: nobody can demote or disable themselves, so an admin always remains.
+const envAdminPending = (u: UserRecord) => !u.envAdminDone && adminEmails().includes(u.email);
+const roleOf = (u: UserRecord): Role => (envAdminPending(u) ? 'admin' : u.role ?? 'learner');
 const publicUser = (u: UserRecord) => ({ id: u.id, email: u.email, name: u.name, role: roleOf(u), managerId: u.managerId ?? null, admin: roleOf(u) === 'admin' });
+const DAY_MS = 86_400_000;
+
+/** Stores the admin role an ADMIN_EMAILS account has, once. Safe to call on every request. */
+async function claimEnvAdmin(u: UserRecord) {
+  if (!envAdminPending(u)) return;
+  await (await getStore()).claimEnvAdmin(u.id);
+  u.role = 'admin'; u.envAdminDone = true;
+  await logActivity(null, `${u.name} (${u.email}) became an admin through ADMIN_EMAILS. Their role is now managed in the app.`);
+}
 
 // Constant-time-ish login: compare against a dummy hash when the user does not exist or has no password.
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10);
@@ -74,6 +85,7 @@ async function requireUser(req: AuthedRequest, res: Response, next: NextFunction
     const me = await (await getStore()).findById(payload.sub);
     if (!me) return res.status(401).json({ error: 'Account not found' });
     if (me.disabled) return res.status(403).json({ error: DISABLED });
+    await claimEnvAdmin(me);
     req.userId = payload.sub; req.me = me;
     next();
   } catch (e) {
@@ -296,13 +308,57 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
   // Cohort view. Admins see everyone; managers see only their direct reports. Password hashes never leave the server.
   app.get('/api/admin/cohort', requireUser, requireRole('admin', 'manager'), wrap(async (req, res) => {
     const rows = (await (await getStore()).listAll()).filter((r) => req.role === 'admin' || r.user.managerId === req.me!.id);
-    res.json({ scope: req.role === 'admin' ? 'all' : 'team', learners: rows.map((r) => ({ id: r.user.id, name: r.user.name, email: r.user.email, joined: r.user.createdAt, updatedAt: r.progress?.updatedAt ?? 0, data: r.progress?.data ?? null })) });
+    res.json({ scope: req.role === 'admin' ? 'all' : 'team', learners: rows.map((r) => ({ id: r.user.id, name: r.user.name, email: r.user.email, role: roleOf(r.user), managerId: r.user.managerId ?? null, disabled: !!r.user.disabled, joined: r.user.createdAt, updatedAt: r.progress?.updatedAt ?? 0, data: r.progress?.data ?? null })) });
+  }));
+
+  // Admin dashboard: the health of the whole platform in one call. Counts only, never a password, hash or Google id.
+  // FDE Program progress is worked out in the browser from the cohort, because its content lives in the app bundle.
+  app.get('/api/admin/overview', requireUser, requireRole('admin'), wrap(async (_req, res) => {
+    const store = await getStore();
+    const [rows, invites, courses, activity] = await Promise.all([store.listAll(), store.listInvites(), store.listCourses(), store.listActivity(6)]);
+    const now = Date.now();
+    const live = rows.filter((r) => !r.user.disabled);
+    const roles: Record<Role, number> = { admin: 0, manager: 0, learner: 0 };
+    for (const r of live) roles[roleOf(r.user)]++;
+    const names = new Map(rows.map((r) => [r.user.id, r.user.name]));
+    const courseStats = courses.map((c) => {
+      const ids = new Set(c.body?.lessons.map((l) => l.id) ?? []);
+      const questions = c.body?.quiz.length ?? 0;
+      let enrolled = 0, completed = 0, quizTakers = 0, quizPassed = 0, scoreSum = 0;
+      for (const r of live) {
+        const cp = r.progress?.data.courses[c.id];
+        if (!cp) continue;
+        const done = Object.keys(cp.lessons).filter((id) => ids.has(id)).length;
+        if (!done && !cp.quiz) continue;
+        enrolled++;
+        if (done >= ids.size && (!questions || cp.quiz?.passed)) completed++;
+        if (cp.quiz) { quizTakers++; if (cp.quiz.passed) quizPassed++; scoreSum += cp.quiz.best / (cp.quiz.total || 1); }
+      }
+      return { id: c.id, slug: c.slug, title: c.title, status: c.status, lessons: ids.size, questions, enrolled, completed, quizTakers, quizPassed, avgScore: quizTakers ? Math.round((scoreSum / quizTakers) * 100) : null };
+    });
+    const teams = live.filter((r) => roleOf(r.user) === 'manager' || live.some((x) => x.user.managerId === r.user.id)).map((r) => {
+      const reports = live.filter((x) => x.user.managerId === r.user.id);
+      return { id: r.user.id, name: r.user.name, email: r.user.email, role: roleOf(r.user), reports: reports.length, activeWeek: reports.filter((x) => x.progress && now - x.progress.updatedAt < 7 * DAY_MS).length };
+    }).sort((a, b) => b.reports - a.reports || a.name.localeCompare(b.name));
+    res.json({
+      members: {
+        total: rows.length, active: live.length, disabled: rows.length - live.length, ...roles,
+        activeWeek: live.filter((r) => r.progress && now - r.progress.updatedAt < 7 * DAY_MS).length,
+        neverActive: live.filter((r) => !r.progress).length,
+        joinedMonth: rows.filter((r) => now - r.user.createdAt < 30 * DAY_MS).length,
+        noManager: live.filter((r) => roleOf(r.user) === 'learner' && !r.user.managerId).length,
+      },
+      invites: { pending: invites.length, oldestAt: invites.length ? Math.min(...invites.map((i) => i.at)) : null },
+      courses: courseStats,
+      teams,
+      activity: activity.map((a) => ({ id: a.id, at: a.at, text: a.text, actor: a.actorId ? names.get(a.actorId) ?? 'Removed user' : 'System' })),
+    });
   }));
 
   // People and roles. Admins only.
   app.get('/api/admin/users', requireUser, requireRole('admin'), wrap(async (_req, res) => {
     const rows = await (await getStore()).listAll();
-    res.json({ users: rows.map(({ user: u, progress }) => ({ id: u.id, name: u.name, email: u.email, joined: u.createdAt, lastActive: progress?.updatedAt ?? 0, role: roleOf(u), managerId: u.managerId ?? null, pinned: pinnedAdmin(u), disabled: !!u.disabled })) });
+    res.json({ users: rows.map(({ user: u, progress }) => ({ id: u.id, name: u.name, email: u.email, joined: u.createdAt, lastActive: progress?.updatedAt ?? 0, role: roleOf(u), managerId: u.managerId ?? null, disabled: !!u.disabled })) });
   }));
 
   // Disable or enable an account. A disabled person is signed out on their next request and cannot sign in.
@@ -313,7 +369,6 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
     const target = await store.findById(req.params.id);
     if (!target) return res.status(404).json({ error: 'User not found' });
     if (disabled && target.id === req.me!.id) return res.status(409).json({ error: 'You cannot disable your own account.' });
-    if (disabled && pinnedAdmin(target)) return res.status(409).json({ error: 'This person is an admin through ADMIN_EMAILS. Remove them there first.' });
     if (!!target.disabled !== disabled) {
       await store.setDisabled(target.id, disabled);
       await logActivity(req.me!.id, `${req.me!.name} ${disabled ? 'disabled' : 'enabled'} the account of ${target.name} (${target.email})`);
@@ -370,7 +425,6 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
     const store = await getStore();
     const target = await store.findById(req.params.id);
     if (!target) return res.status(404).json({ error: 'User not found' });
-    if (pinnedAdmin(target) && role !== 'admin') return res.status(409).json({ error: 'This person is an admin through ADMIN_EMAILS. Remove them there to change their role.' });
     if (target.id === req.me!.id && role !== 'admin') return res.status(409).json({ error: 'You cannot remove your own admin role. Ask another admin.' });
     const from = roleOf(target); // read before the update: the file store changes the same object
     if (from !== role) {
