@@ -154,7 +154,15 @@ async function afterJoin(user: UserRecord, inv: Awaited<ReturnType<typeof applyI
     await logActivity(user.id, `${user.name} (${user.email}) joined from an invite as ${ROLE_NAME[inv.role]}`);
   } else await logActivity(user.id, `${user.name} (${user.email}) joined as ${ROLE_NAME[roleOf(user)]}`);
   await notifyAdmins(`New member joined: ${user.name} (${user.email})`, '#/users', user.id);
+  await notify([{ userId: user.id, text: WELCOME[roleOf(user)], link: WELCOME_LINK[roleOf(user)] }]);
 }
+// The first note in a new person's bell: where to start, for their role.
+const WELCOME: Record<Role, string> = {
+  learner: 'Welcome to Concretio Academy. Start with Onboarding; your courses and progress are on Home.',
+  manager: 'Welcome to Concretio Academy. Your Home shows the progress of the people who report to you.',
+  admin: 'Welcome to Concretio Academy. Members and roles is where you invite people and set roles and managers.',
+};
+const WELCOME_LINK: Record<Role, string> = { learner: '#/', manager: '#/', admin: '#/users' };
 
 const ROLE_NAME: Record<Role, string> = { admin: 'Admin', manager: 'Manager', learner: 'Learner' };
 const ROLE_GAIN: Record<Role, string> = {
@@ -289,6 +297,7 @@ export function createApp(opts: { google?: GoogleClient; mailer?: Mailer } = {})
           if (r.failed === LOCK_AFTER) {
             await logActivity(null, `${user.name} (${user.email}) was locked out for 4 hours after ${LOCK_AFTER} wrong passwords`);
             await notifyAdmins(`${user.name} is locked out after ${LOCK_AFTER} wrong passwords. You can unlock the account or send a reset link from Members.`, '#/users');
+            if (user.managerId) await notify([{ userId: user.managerId, text: `${user.name}, who reports to you, is locked out for 4 hours after ${LOCK_AFTER} wrong passwords. They can reset their password, or an admin can unlock them.`, link: '#/' }]);
             await notify([{ userId: user.id, text: `Your account was locked for 4 hours after ${LOCK_AFTER} wrong passwords. Reset your password to unlock it now.`, link: '#/profile' }]);
             mail(user.email, 'Your Concretio Academy account is locked', {
               heading: 'Your account is locked for 4 hours',
@@ -497,6 +506,10 @@ export function createApp(opts: { google?: GoogleClient; mailer?: Mailer } = {})
       await store.setDisabled(target.id, disabled);
       await logActivity(req.me!.id, `${req.me!.name} ${disabled ? 'disabled' : 'enabled'} the account of ${target.name} (${target.email})`);
       if (!disabled) await notify([{ userId: target.id, text: `${req.me!.name} enabled your account again. Welcome back.`, link: '#/' }]);
+      if (roleOf(target) === 'admin') {
+        const others = (await store.listAll()).filter((r) => roleOf(r.user) === 'admin' && r.user.id !== req.me!.id && r.user.id !== target.id && !r.user.disabled);
+        await notify(others.map((r) => ({ userId: r.user.id, text: `${req.me!.name} ${disabled ? 'disabled' : 'enabled'} the admin account of ${target.name}.`, link: '#/users' })));
+      }
     }
     res.json({ ok: true, disabled });
   }));
@@ -583,6 +596,11 @@ export function createApp(opts: { google?: GoogleClient; mailer?: Mailer } = {})
       await store.setRole(target.id, role);
       await logActivity(req.me!.id, `${req.me!.name} changed the role of ${target.name} from ${ROLE_NAME[from]} to ${ROLE_NAME[role]}`);
       await notify([{ userId: target.id, text: `${req.me!.name} changed your role to ${ROLE_NAME[role]}. ${ROLE_GAIN[role]}`, link: '#/' }]);
+      // Who can manage the academy is everyone's business among admins.
+      if (role === 'admin' || from === 'admin') {
+        const others = (await store.listAll()).filter((r) => roleOf(r.user) === 'admin' && r.user.id !== req.me!.id && r.user.id !== target.id && !r.user.disabled);
+        await notify(others.map((r) => ({ userId: r.user.id, text: role === 'admin' ? `${req.me!.name} made ${target.name} an admin.` : `${req.me!.name} removed admin rights from ${target.name} (now ${ROLE_NAME[role]}).`, link: '#/users' })));
+      }
     }
     res.json({ user: publicUser({ ...target, role }) });
   }));
@@ -738,9 +756,17 @@ export function createApp(opts: { google?: GoogleClient; mailer?: Mailer } = {})
     await store.putCourse(next);
     const verb = { draft: 'moved back to draft', published: 'published', archived: 'archived' }[status];
     await logActivity(req.me!.id, `${req.me!.name} ${verb} the course ${c.title}`);
+    const rows = await store.listAll();
     if (first) {
-      const rows = await store.listAll();
       await notify(rows.filter((r) => r.user.id !== req.me!.id && !r.user.disabled).map((r) => ({ userId: r.user.id, text: `New course: ${c.title}`, link: `#/courses/${c.slug}` })));
+    } else if (c.status === 'published') {
+      // Taken off the catalogue: people who started it keep their progress and certificate, and are told why it left.
+      const started = rows.filter((r) => !r.user.disabled && r.user.id !== req.me!.id && roleOf(r.user) !== 'admin' && r.progress?.data.courses[c.id]);
+      await notify(started.map((r) => ({ userId: r.user.id, text: `${c.title} is no longer offered. Your progress and any certificate for it are kept.`, link: '#/profile' })));
+    }
+    if (!first) {
+      const admins = rows.filter((r) => roleOf(r.user) === 'admin' && r.user.id !== req.me!.id && !r.user.disabled);
+      await notify(admins.map((r) => ({ userId: r.user.id, text: `${req.me!.name} ${verb} the course ${c.title}.`, link: '#/build' })));
     }
     res.json({ course: next });
   }));
@@ -763,7 +789,11 @@ export function createApp(opts: { google?: GoogleClient; mailer?: Mailer } = {})
       const me = req.me!;
       const title = finalTitle(f.modules);
       const { cert, created } = await store.issueCertificate({ id: credentialId(), userId: me.id, courseId: FDE_COURSE.id, name: me.name, courseTitle: title, issuedAt: Date.now(), revokedAt: null, revokedBy: null });
-      if (created) await logActivity(me.id, `${me.name} earned the certificate for ${title} (${cert.id})`);
+      if (created) {
+        await logActivity(me.id, `${me.name} earned the certificate for ${title} (${cert.id})`);
+        await notify([{ userId: me.id, text: `Your FDE Program certificate is ready. Credential ID ${cert.id}: anyone can check it on the verify page.`, link: '#/certificate/final' },
+          ...(me.managerId ? [{ userId: me.managerId, text: `${me.name} earned the FDE Program certificate.`, link: '#/' }] : [])]);
+      }
       return res.status(created ? 201 : 200).json({ certificate: mineView(cert, FDE_COURSE.slug), created });
     }
     const c = await store.getCourseBySlug(req.params.slug);
@@ -782,6 +812,7 @@ export function createApp(opts: { google?: GoogleClient; mailer?: Mailer } = {})
     if (created) {
       await logActivity(me.id, `${me.name} earned the certificate for ${c.title} (${cert.id})`);
       if (me.managerId) await notify([{ userId: me.managerId, text: `${me.name} completed ${c.title} and earned a certificate.`, link: '#/' }]);
+      await notify([{ userId: me.id, text: `Your certificate for ${c.title} is ready. Credential ID ${cert.id}: anyone can check it on the verify page.`, link: `#/courses/${c.slug}/certificate` }]);
     }
     res.status(created ? 201 : 200).json({ certificate: mineView(cert, c.slug), created });
   }));
@@ -820,6 +851,8 @@ export function createApp(opts: { google?: GoogleClient; mailer?: Mailer } = {})
     await store.setCertificateRevoked(c.id, at, revoked ? req.me!.id : null);
     await logActivity(req.me!.id, `${req.me!.name} ${revoked ? 'revoked' : 'reinstated'} the certificate ${c.id} of ${c.name} for ${c.courseTitle}`);
     await notify([{ userId: c.userId, text: revoked ? `Your certificate for ${c.courseTitle} was revoked by an admin.` : `Your certificate for ${c.courseTitle} is valid again.`, link: '#/profile' }]);
+    const admins = (await store.listAll()).filter((r) => roleOf(r.user) === 'admin' && r.user.id !== req.me!.id && !r.user.disabled);
+    await notify(admins.map((r) => ({ userId: r.user.id, text: `${req.me!.name} ${revoked ? 'revoked' : 'reinstated'} the certificate of ${c.name} for ${c.courseTitle} (${c.id}).`, link: '#/certificates' })));
     res.json({ certificate: toPublic({ ...c, revokedAt: at, revokedBy: revoked ? req.me!.id : null }) });
   }));
 

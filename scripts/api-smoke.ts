@@ -603,6 +603,59 @@ try {
     check('T559: the activity log records the reset and the lock', ((t) => /sent a password reset link to Lou Lock/.test(t) && /was locked out/.test(t))(JSON.stringify((await boss.call('GET', '/api/admin/activity')).j)));
   }
 
+
+  // ---- IN3-T560: bell notifications for every role ----
+  {
+    clearRateLimits();
+    const bell = async (c: Client) => ((await c.call('GET', '/api/notifications')).j?.notifications ?? []).map((n: { text: string }) => n.text) as string[];
+    const has = (list: string[], re: RegExp) => list.some((t) => re.test(t));
+    const ada = new Client();
+    check('T560: a second admin signs in', (await ada.call('POST', '/api/auth/login', { email: 'ada@concret.io', password: 'adanew1234' })).s === 200);
+    const nia = new Client();
+    check('T560: a learner signs up', (await nia.call('POST', '/api/auth/signup', { email: 'nia@concret.io', password: 'niapass123', name: 'Nia Note' })).s === 201);
+    const niaId: string = (await nia.call('GET', '/api/auth/me')).j?.user?.id;
+    check('T560: a new learner is welcomed in the bell', has(await bell(nia), /Welcome to Concretio Academy\. Start with Onboarding/));
+    check('T560: admins hear about the new member, the learner does not', has(await bell(ada), /New member joined: Nia Note/) && !has(await bell(nia), /New member joined/));
+
+    // The manager hears when a report is locked out; another manager does not.
+    const mo = new Client();
+    await mo.call('POST', '/api/auth/signup', { email: 'mo@concret.io', password: 'mopass1234', name: 'Mo Manager' });
+    const moId: string = (await mo.call('GET', '/api/auth/me')).j?.user?.id;
+    await boss.call('PATCH', `/api/admin/users/${moId}/role`, { role: 'manager' });
+    await boss.call('PATCH', `/api/admin/users/${niaId}/manager`, { managerId: moId });
+    for (let i = 0; i < 5; i++) await new Client().call('POST', '/api/auth/login', { email: 'nia@concret.io', password: 'wrongpass1' });
+    check('T560: the manager hears that a report is locked out', has(await bell(mo), /Nia Note, who reports to you, is locked out/));
+    check('T560: another manager does not', !has(await bell(lea), /Nia Note, who reports to you/));
+    await boss.call('POST', `/api/admin/users/${niaId}/unlock`);
+
+    // Admin rights: every other admin hears; the admin who did it does not.
+    await boss.call('PATCH', `/api/admin/users/${niaId}/role`, { role: 'admin' });
+    check('T560: other admins hear when someone is made admin', has(await bell(ada), /made Nia Note an admin/) && !has(await bell(boss), /made Nia Note an admin/));
+    await boss.call('PATCH', `/api/admin/users/${niaId}/status`, { disabled: true });
+    check('T560: other admins hear when an admin account is disabled', has(await bell(ada), /disabled the admin account of Nia Note/));
+    await boss.call('PATCH', `/api/admin/users/${niaId}/status`, { disabled: false });
+    await boss.call('PATCH', `/api/admin/users/${niaId}/role`, { role: 'learner' });
+    check('T560: other admins hear when admin rights are removed', has(await bell(ada), /removed admin rights from Nia Note \(now Learner\)/));
+    { const pwBell = await bell(pw); check('T560: learners never see admin notes', !has(pwBell, /made .* an admin|admin rights|admin account|New member joined/), JSON.stringify(pwBell.filter((t) => /admin/i.test(t)))); }
+
+    // Certificates: the learner hears; the other admins hear about a revoke.
+    check('T560: a learner hears that their course certificate is ready', has(await bell(pw), /Your certificate for Expense policy is ready\. Credential ID CIO-/));
+    check('T560: a learner hears that their FDE certificate is ready', has(await bell(fia), /Your FDE Program certificate is ready/));
+    await boss.call('PATCH', `/api/admin/certificates/${cid}`, { revoked: true });
+    check('T560: other admins hear about a revoke', has(await bell(ada), new RegExp(`revoked the certificate of Pat Password for Expense policy \\(${cid}\\)`)));
+    await boss.call('PATCH', `/api/admin/certificates/${cid}`, { revoked: false });
+
+    // Archiving a course: people who started it are told; people who did not are not; other admins are told.
+    const courseId: string = (await boss.call('GET', '/api/courses/expense-policy')).j?.course?.id;
+    check('T560: the course is archived', (await boss.call('PATCH', `/api/admin/courses/${courseId}/status`, { status: 'archived' })).s === 200);
+    check('T560: a learner who started it is told it is no longer offered', has(await bell(pw), /Expense policy is no longer offered/));
+    check('T560: a learner who never started it is not', !has(await bell(nia), /no longer offered/));
+    check('T560: other admins hear about the archive', has(await bell(ada), /archived the course Expense policy/));
+    await boss.call('PATCH', `/api/admin/courses/${courseId}/status`, { status: 'published' });
+    const notes = (await nia.call('GET', '/api/notifications')).j?.notifications ?? [];
+    check('T560: a notification never carries the person id', notes.length > 0 && notes.every((n: object) => !('userId' in n)));
+  }
+
   // ---- stale progress in a browser must not leak into another account ----
   const done = (): ProgressData => ({ ...emptyProgress('light'), profile: { ...emptyProgress('light').profile, done: true } });
   const fresh = emptyProgress('light');

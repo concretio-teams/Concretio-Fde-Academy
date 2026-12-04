@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { useAuth } from '../lib/auth';
+import { roleOf, useAuth, type Role } from '../lib/auth';
 import { Icon } from '../ui/icons';
 
 interface Note { id: string; text: string; link: string | null; at: number; read: boolean }
 
 const POLL_MS = 60_000;
+// What shows up in the bell, by role, for an empty panel.
+const EMPTY: Record<Role, string> = {
+  learner: 'Nothing yet. New courses, certificates, due dates and changes to your account show up here.',
+  manager: 'Nothing yet. What your team completes, who joins it, and changes to your account show up here.',
+  admin: 'Nothing yet. New members, lockouts, role changes and course changes show up here.',
+};
 
 function when(t: number) {
   const s = Math.floor((Date.now() - t) / 1000);
@@ -72,7 +78,7 @@ export function NotificationBell({ className = '' }: { className?: string }) {
             {unread > 0 && <button type="button" className="admlink" onClick={() => void readAll()}>Mark all read</button>}
           </div>
           {notes.length === 0 ? (
-            <p className="notifempty">Nothing yet. Role changes, team changes and new members show up here.</p>
+            <p className="notifempty">{EMPTY[roleOf(auth.user)]}</p>
           ) : (
             <ul className="notiflist">
               {notes.map((n) => (
