@@ -156,6 +156,34 @@ try {
   check('admin can read the cohort', cohort.s === 200 && cohort.j?.learners?.length === 4, String(cohort.j?.learners?.length));
   check('cohort never leaks password hashes or google ids', !JSON.stringify(cohort.j).includes('passwordHash') && !JSON.stringify(cohort.j).includes('$2a$') && !JSON.stringify(cohort.j).includes('g-lea'));
 
+  // ---- roles: admin, manager, learner ----
+  check('a new account is a learner', (await lea.call('GET', '/api/auth/me')).j?.user?.role === 'learner');
+  check('an ADMIN_EMAILS account is an admin', (await boss.call('GET', '/api/auth/me')).j?.user?.role === 'admin');
+  check('an old account without a role is a learner', (await oldPw.call('GET', '/api/auth/me')).j?.user?.role === 'learner');
+  check('a learner cannot list users', (await lea.call('GET', '/api/admin/users')).s === 403);
+  const users = (await boss.call('GET', '/api/admin/users')).j?.users ?? [];
+  const idOf = (email: string) => users.find((x: { email: string }) => x.email === email)?.id as string;
+  const leaId = idOf('lea@concret.io'), patId = idOf('pat@concret.io'), bossId = idOf('boss@concret.io');
+  check('admin lists every user with role, no secrets', users.length === 4 && !!leaId && !!patId && !JSON.stringify(users).includes('$2a$') && !JSON.stringify(users).includes('g-lea'));
+  check('a learner cannot change roles', (await lea.call('PATCH', `/api/admin/users/${leaId}/role`, { role: 'admin' })).s === 403);
+  check('an unknown role is refused', (await boss.call('PATCH', `/api/admin/users/${leaId}/role`, { role: 'owner' })).s === 400);
+  check('an unknown user is 404', (await boss.call('PATCH', '/api/admin/users/nobody/role', { role: 'manager' })).s === 404);
+  check('an admin cannot demote themselves', (await boss.call('PATCH', `/api/admin/users/${bossId}/role`, { role: 'learner' })).s === 409);
+  check('a learner cannot be set as a manager', (await boss.call('PATCH', `/api/admin/users/${patId}/manager`, { managerId: leaId })).s === 400);
+  check('admin makes lea a manager', (await boss.call('PATCH', `/api/admin/users/${leaId}/role`, { role: 'manager' })).s === 200);
+  check('the new role applies on the next request, no sign out', (await lea.call('GET', '/api/auth/me')).j?.user?.role === 'manager');
+  const empty = await lea.call('GET', '/api/admin/cohort');
+  check('a manager with no reports sees an empty team', empty.s === 200 && empty.j?.scope === 'team' && empty.j?.learners?.length === 0, JSON.stringify(empty.j));
+  check('admin assigns pat to lea', (await boss.call('PATCH', `/api/admin/users/${patId}/manager`, { managerId: leaId })).s === 200);
+  check('nobody is their own manager', (await boss.call('PATCH', `/api/admin/users/${leaId}/manager`, { managerId: leaId })).s === 400);
+  const team = (await lea.call('GET', '/api/admin/cohort')).j?.learners ?? [];
+  check('a manager sees only direct reports', team.length === 1 && team[0].email === 'pat@concret.io', JSON.stringify(team.map((x: { email: string }) => x.email)));
+  check('a manager cannot list users or change roles', (await lea.call('GET', '/api/admin/users')).s === 403 && (await lea.call('PATCH', `/api/admin/users/${patId}/role`, { role: 'admin' })).s === 403);
+  check('a learner still cannot read the cohort', (await pw.call('GET', '/api/admin/cohort')).s === 403);
+  check('admin still sees everyone', (await boss.call('GET', '/api/admin/cohort')).j?.learners?.length === 4);
+  check('the manager link can be removed', (await boss.call('PATCH', `/api/admin/users/${patId}/manager`, { managerId: null })).s === 200 && (await lea.call('GET', '/api/admin/cohort')).j?.learners?.length === 0);
+  check('role writes need JSON', (await fetch(base + `/api/admin/users/${leaId}/role`, { method: 'PATCH', headers: { 'Content-Type': 'text/plain', Cookie: boss.cookie }, body: 'role=admin' })).status === 415);
+
   // ---- stale progress in a browser must not leak into another account ----
   const done = (): ProgressData => ({ ...emptyProgress('light'), profile: { ...emptyProgress('light').profile, done: true } });
   const fresh = emptyProgress('light');

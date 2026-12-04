@@ -2,7 +2,10 @@ import { useSyncExternalStore } from 'react';
 import { emptyProgress, isForeignLocal, mergeProgress, sameProgress, sanitize } from '../../shared/progress';
 import { actions, getProgress, onProgressChange } from './store';
 
-export interface AuthUser { id: string; email: string; name: string; admin?: boolean }
+export type Role = 'admin' | 'manager' | 'learner';
+// role decides which pages the menu offers. The server enforces every rule itself; the menu only hides links.
+export interface AuthUser { id: string; email: string; name: string; admin?: boolean; role?: Role; managerId?: string | null }
+export const roleOf = (u: AuthUser | null | undefined): Role => u?.role ?? (u?.admin ? 'admin' : 'learner');
 export interface AuthState {
   status: 'loading' | 'guest' | 'user' | 'unavailable'; // unavailable = no API (static hosting or server down)
   user: AuthUser | null;

@@ -2,8 +2,13 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { sanitize, type ProgressData } from '../shared/progress.js';
 
+export const ROLES = ['admin', 'manager', 'learner'] as const;
+export type Role = (typeof ROLES)[number];
+export const isRole = (v: unknown): v is Role => typeof v === 'string' && (ROLES as readonly string[]).includes(v);
+
 // passwordHash is only set on accounts created before Google sign in. New accounts have none.
-export interface UserRecord { id: string; email: string; name: string; passwordHash: string | null; googleSub: string | null; createdAt: number }
+// role is the stored role (learner by default). managerId points at the person's manager, if any.
+export interface UserRecord { id: string; email: string; name: string; passwordHash: string | null; googleSub: string | null; createdAt: number; role?: Role; managerId?: string | null }
 export interface ProgressRecord { data: ProgressData; updatedAt: number }
 
 export interface Store {
@@ -12,6 +17,8 @@ export interface Store {
   findById(id: string): Promise<UserRecord | null>;
   createUser(u: UserRecord): Promise<void>;
   setGoogleSub(userId: string, sub: string): Promise<void>;
+  setRole(userId: string, role: Role): Promise<void>;
+  setManager(userId: string, managerId: string | null): Promise<void>;
   getProgress(userId: string): Promise<ProgressRecord | null>;
   saveProgress(userId: string, data: ProgressData): Promise<number>;
   listAll(): Promise<{ user: UserRecord; progress: ProgressRecord | null }[]>;
@@ -48,16 +55,23 @@ async function createPgStore(url: string): Promise<Store> {
       updated_at BIGINT NOT NULL
     );
     ALTER TABLE academy_users ALTER COLUMN password_hash DROP NOT NULL;
-    ALTER TABLE academy_users ADD COLUMN IF NOT EXISTS google_sub TEXT;`);
-  const row = (r: any): UserRecord => ({ id: r.id, email: r.email, name: r.name, passwordHash: r.password_hash ?? null, googleSub: r.google_sub ?? null, createdAt: Number(r.created_at) });
+    ALTER TABLE academy_users ADD COLUMN IF NOT EXISTS google_sub TEXT;
+    ALTER TABLE academy_users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'learner';
+    ALTER TABLE academy_users ADD COLUMN IF NOT EXISTS manager_id TEXT REFERENCES academy_users(id) ON DELETE SET NULL;`);
+  const row = (r: any): UserRecord => ({
+    id: r.id, email: r.email, name: r.name, passwordHash: r.password_hash ?? null, googleSub: r.google_sub ?? null, createdAt: Number(r.created_at),
+    role: isRole(r.role) ? r.role : 'learner', managerId: r.manager_id ?? null,
+  });
   return {
     kind: 'postgres',
     async findByEmail(email) { const r = await pool.query('SELECT * FROM academy_users WHERE email = $1', [email]); return r.rows[0] ? row(r.rows[0]) : null; },
     async findById(id) { const r = await pool.query('SELECT * FROM academy_users WHERE id = $1', [id]); return r.rows[0] ? row(r.rows[0]) : null; },
     async createUser(u) {
-      await pool.query('INSERT INTO academy_users (id, email, name, password_hash, google_sub, created_at) VALUES ($1,$2,$3,$4,$5,$6)', [u.id, u.email, u.name, u.passwordHash, u.googleSub, u.createdAt]);
+      await pool.query('INSERT INTO academy_users (id, email, name, password_hash, google_sub, created_at, role, manager_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [u.id, u.email, u.name, u.passwordHash, u.googleSub, u.createdAt, u.role ?? 'learner', u.managerId ?? null]);
     },
     async setGoogleSub(userId, sub) { await pool.query('UPDATE academy_users SET google_sub = $2 WHERE id = $1', [userId, sub]); },
+    async setRole(userId, role) { await pool.query('UPDATE academy_users SET role = $2 WHERE id = $1', [userId, role]); },
+    async setManager(userId, managerId) { await pool.query('UPDATE academy_users SET manager_id = $2 WHERE id = $1', [userId, managerId]); },
     async getProgress(userId) {
       const r = await pool.query('SELECT data, updated_at FROM academy_progress WHERE user_id = $1', [userId]);
       return r.rows[0] ? { data: sanitize(r.rows[0].data), updatedAt: Number(r.rows[0].updated_at) } : null;
@@ -83,6 +97,9 @@ async function createFileStore(file: string): Promise<Store> {
   interface Db { users: UserRecord[]; progress: Record<string, ProgressRecord> }
   let db: Db = { users: [], progress: {} };
   try { db = JSON.parse(await fs.readFile(file, 'utf8')); } catch { /* new file */ }
+  // Files written before roles existed have no role or manager: treat them as learners.
+  for (const u of db.users) { if (!isRole(u.role)) u.role = 'learner'; if (u.managerId === undefined) u.managerId = null; }
+  const user = (id: string) => db.users.find((x) => x.id === id);
   let writing: Promise<void> = Promise.resolve();
   const persist = () => {
     writing = writing.then(async () => {
@@ -95,8 +112,10 @@ async function createFileStore(file: string): Promise<Store> {
     kind: 'file',
     async findByEmail(email) { return db.users.find((u) => u.email === email) ?? null; },
     async findById(id) { return db.users.find((u) => u.id === id) ?? null; },
-    async createUser(u) { db.users.push(u); await persist(); },
-    async setGoogleSub(userId, sub) { const u = db.users.find((x) => x.id === userId); if (u) { u.googleSub = sub; await persist(); } },
+    async createUser(u) { db.users.push({ ...u, role: u.role ?? 'learner', managerId: u.managerId ?? null }); await persist(); },
+    async setGoogleSub(userId, sub) { const u = user(userId); if (u) { u.googleSub = sub; await persist(); } },
+    async setRole(userId, role) { const u = user(userId); if (u) { u.role = role; await persist(); } },
+    async setManager(userId, managerId) { const u = user(userId); if (u) { u.managerId = managerId; await persist(); } },
     async getProgress(userId) { const p = db.progress[userId]; return p ? { data: sanitize(p.data), updatedAt: p.updatedAt } : null; },
     async saveProgress(userId, data) { const now = Date.now(); db.progress[userId] = { data, updatedAt: now }; await persist(); return now; },
     async listAll() { return db.users.map((user) => { const p = db.progress[user.id]; return { user, progress: p ? { data: sanitize(p.data), updatedAt: p.updatedAt } : null }; }); },

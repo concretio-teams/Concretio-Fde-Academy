@@ -628,6 +628,8 @@ html, body { max-width: 100%; overflow-x: clip; }
 .admtable tr:last-child td { border-bottom: 0; }
 .admtable th:nth-child(1) { width: 27%; } .admtable th:nth-child(2) { width: 12%; } .admtable th:nth-child(3) { width: 14%; }
 .admtable th:nth-child(4) { width: 11%; } .admtable th:nth-child(5) { width: 17%; } .admtable th:nth-child(6) { width: 8%; } .admtable th:nth-child(7) { width: 11%; }
+.usertable th:nth-child(1) { width: 40%; } .usertable th:nth-child(2) { width: 22%; } .usertable th:nth-child(3) { width: 28%; } .usertable th:nth-child(4) { width: 10%; }
+.usertable select { width: 100%; max-width: 240px; }
 .admrow { cursor: pointer; animation: adm-rise .4s ease both; animation-delay: calc(var(--i, 0) * 35ms); transition: background .15s; }
 .admrow:hover, .admrow.sel { background: var(--surface2); }
 .admrow.sel td:first-child { box-shadow: inset 3px 0 0 var(--accent); }

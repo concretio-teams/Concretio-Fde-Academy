@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { DAY1_ASSIGNMENT, earnedMilestones, levelPct, reachedLevel } from '../shared/milestones.js';
 import { mergeProgress, sanitize } from '../shared/progress.js';
 import { googleConfigured, newPkce, randomToken, realGoogle, type GoogleClient } from './google.js';
-import { getStore, type UserRecord } from './store.js';
+import { getStore, isRole, type Role, type UserRecord } from './store.js';
 
 const COOKIE = 'cca_session';
 const MAX_AGE_S = 60 * 60 * 24 * 30;
@@ -22,8 +22,11 @@ const allowedDomains = () =>
   (process.env.ALLOWED_EMAIL_DOMAINS || '').split(',').map((d) => d.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
 
 const adminEmails = () => (process.env.ADMIN_EMAILS || '').split(',').map((d) => d.trim().toLowerCase()).filter(Boolean);
-const isAdmin = (u: UserRecord) => adminEmails().includes(u.email);
-const publicUser = (u: UserRecord) => ({ id: u.id, email: u.email, name: u.name, admin: isAdmin(u) });
+// ADMIN_EMAILS is the bootstrap: those people are always admins and cannot be demoted, so nobody gets locked out.
+// Everyone else has the role stored on their account (learner by default).
+const pinnedAdmin = (u: UserRecord) => adminEmails().includes(u.email);
+const roleOf = (u: UserRecord): Role => (pinnedAdmin(u) ? 'admin' : u.role ?? 'learner');
+const publicUser = (u: UserRecord) => ({ id: u.id, email: u.email, name: u.name, role: roleOf(u), managerId: u.managerId ?? null, admin: roleOf(u) === 'admin' });
 
 // Constant-time-ish login: compare against a dummy hash when the user does not exist or has no password.
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10);
@@ -57,7 +60,7 @@ function setSession(res: Response, userId: string) {
   res.cookie(COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: isProd(), maxAge: MAX_AGE_S * 1000, path: '/' });
 }
 
-interface AuthedRequest extends Request { userId?: string }
+interface AuthedRequest extends Request { userId?: string; me?: UserRecord; role?: Role }
 
 async function requireUser(req: AuthedRequest, res: Response, next: NextFunction) {
   try {
@@ -73,6 +76,21 @@ async function requireUser(req: AuthedRequest, res: Response, next: NextFunction
   }
 }
 
+// Role check. Runs after requireUser. The role is read from the database on every request, never from the
+// session token or the browser, so a role change takes effect on the next request.
+function requireRole(...allowed: Role[]) {
+  return async (req: AuthedRequest, res: Response, next: NextFunction) => {
+    try {
+      const me = await (await getStore()).findById(req.userId!);
+      if (!me) return res.status(401).json({ error: 'Account not found' });
+      const role = roleOf(me);
+      if (!allowed.includes(role)) return res.status(403).json({ error: allowed.length === 1 && allowed[0] === 'admin' ? 'Admins only' : 'Not allowed for your role' });
+      req.me = me; req.role = role;
+      next();
+    } catch (e) { next(e); }
+  };
+}
+
 // Same-origin check for state-changing requests (defence in depth on top of SameSite=Lax).
 function sameOrigin(req: Request, res: Response, next: NextFunction) {
   if (req.method === 'GET' || req.method === 'HEAD') return next();
@@ -82,7 +100,7 @@ function sameOrigin(req: Request, res: Response, next: NextFunction) {
     try { if (new URL(origin).host !== host) return res.status(403).json({ error: 'Cross-origin request blocked' }); }
     catch { return res.status(403).json({ error: 'Bad origin' }); }
   }
-  if (req.method === 'PUT' && !req.is('application/json')) return res.status(415).json({ error: 'JSON required' });
+  if ((req.method === 'PUT' || req.method === 'PATCH') && !req.is('application/json')) return res.status(415).json({ error: 'JSON required' });
   next();
 }
 
@@ -209,13 +227,44 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
     res.json({ ok: true });
   }));
 
-  // Cohort view for leaders. Only emails listed in ADMIN_EMAILS may read it. Password hashes never leave the server.
-  app.get('/api/admin/cohort', requireUser, wrap(async (req, res) => {
+  // Cohort view. Admins see everyone; managers see only their direct reports. Password hashes never leave the server.
+  app.get('/api/admin/cohort', requireUser, requireRole('admin', 'manager'), wrap(async (req, res) => {
+    const rows = (await (await getStore()).listAll()).filter((r) => req.role === 'admin' || r.user.managerId === req.me!.id);
+    res.json({ scope: req.role === 'admin' ? 'all' : 'team', learners: rows.map((r) => ({ id: r.user.id, name: r.user.name, email: r.user.email, joined: r.user.createdAt, updatedAt: r.progress?.updatedAt ?? 0, data: r.progress?.data ?? null })) });
+  }));
+
+  // People and roles. Admins only.
+  app.get('/api/admin/users', requireUser, requireRole('admin'), wrap(async (_req, res) => {
+    const rows = await (await getStore()).listAll();
+    res.json({ users: rows.map(({ user: u }) => ({ id: u.id, name: u.name, email: u.email, joined: u.createdAt, role: roleOf(u), managerId: u.managerId ?? null, pinned: pinnedAdmin(u) })) });
+  }));
+
+  app.patch('/api/admin/users/:id/role', requireUser, requireRole('admin'), wrap(async (req, res) => {
+    const role = req.body?.role;
+    if (!isRole(role)) return res.status(400).json({ error: 'Role must be admin, manager or learner' });
     const store = await getStore();
-    const me = await store.findById(req.userId!);
-    if (!me || !isAdmin(me)) return res.status(403).json({ error: 'Admins only' });
-    const rows = await store.listAll();
-    res.json({ learners: rows.map((r) => ({ id: r.user.id, name: r.user.name, email: r.user.email, joined: r.user.createdAt, updatedAt: r.progress?.updatedAt ?? 0, data: r.progress?.data ?? null })) });
+    const target = await store.findById(req.params.id);
+    if (!target) return res.status(404).json({ error: 'User not found' });
+    if (pinnedAdmin(target) && role !== 'admin') return res.status(409).json({ error: 'This person is an admin through ADMIN_EMAILS. Remove them there to change their role.' });
+    if (target.id === req.me!.id && role !== 'admin') return res.status(409).json({ error: 'You cannot remove your own admin role. Ask another admin.' });
+    await store.setRole(target.id, role);
+    res.json({ user: publicUser({ ...target, role }) });
+  }));
+
+  app.patch('/api/admin/users/:id/manager', requireUser, requireRole('admin'), wrap(async (req, res) => {
+    const raw = req.body?.managerId;
+    if (raw !== null && typeof raw !== 'string') return res.status(400).json({ error: 'managerId must be a user id or null' });
+    const store = await getStore();
+    const target = await store.findById(req.params.id);
+    if (!target) return res.status(404).json({ error: 'User not found' });
+    if (raw !== null) {
+      if (raw === target.id) return res.status(400).json({ error: 'A person cannot be their own manager' });
+      const mgr = await store.findById(raw);
+      if (!mgr) return res.status(404).json({ error: 'Manager not found' });
+      if (roleOf(mgr) === 'learner') return res.status(400).json({ error: 'Make this person a manager first' });
+    }
+    await store.setManager(target.id, raw);
+    res.json({ user: publicUser({ ...target, managerId: raw }) });
   }));
 
   // The program wall: only learners who opted in, and only a name, their level and their milestones. Never an email or any other progress.

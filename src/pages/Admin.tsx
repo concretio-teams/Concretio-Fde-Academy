@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type KeyboardEvent as ReactKey } from 're
 import { modules } from '../content';
 import type { ProgressData } from '../../shared/progress';
 import { sanitize } from '../../shared/progress';
-import { useAuth } from '../lib/auth';
+import { roleOf, useAuth } from '../lib/auth';
 import { day1Done, moduleStats, overall } from '../lib/stats';
 import { SF_LEVELS } from '../lib/sfProgram';
 import { requiredSfItems } from '../lib/sfPath';
@@ -122,9 +122,11 @@ export function AdminPage() {
   }, [sel, selIx, shown]);
   useEffect(() => { setCopied(false); }, [sel]);
 
-  if (auth.status !== 'user') return <PageHead title="Cohort progress">Sign in with an admin account to see this page.</PageHead>;
-  if (err) return <PageHead title="Cohort progress">{err === 'Admins only' ? 'Your account is not an admin. Ask for your email to be added to ADMIN_EMAILS.' : err}</PageHead>;
-  if (!rows) return <PageHead title="Cohort progress">Loading...</PageHead>;
+  const team = roleOf(auth.user) === 'manager';
+  const title = team ? 'My team' : 'Cohort progress';
+  if (auth.status !== 'user') return <PageHead title={title}>Sign in with an admin or manager account to see this page.</PageHead>;
+  if (err) return <PageHead title={title}>{err === 'Not allowed for your role' ? 'This page is for admins and managers. Ask an admin to change your role.' : err}</PageHead>;
+  if (!rows) return <PageHead title={title}>Loading...</PageHead>;
 
   const anyFilter = !!q || path !== 'all' || status !== 'all' || day1 !== 'all' || fin !== 'all' || mod !== 'all' || recent !== 'all';
   const clear = () => { setQ(''); setPath('all'); setStatus('all'); setDay1('all'); setFin('all'); setMod('all'); setRecent('all'); };
@@ -152,7 +154,10 @@ export function AdminPage() {
 
   return (
     <div className="admwide">
-      <PageHead kicker="Admin" title="Cohort progress">Search and filter learners, see where each one is at a glance, and click a row for the full detail.</PageHead>
+      <PageHead kicker={team ? 'Manager' : 'Admin'} title={title}>{team
+        ? 'Your direct reports only. Search and filter them, see where each one is at a glance, and click a row for the full detail.'
+        : 'Search and filter learners, see where each one is at a glance, and click a row for the full detail.'}</PageHead>
+      {team && table.length === 0 && <div className="admempty">No one reports to you yet. An admin sets each person's manager on the Users and roles page.</div>}
 
       <div className="admtiles">
         <div className="admtile"><span>{shown.length !== table.length ? 'Showing' : 'Learners'}</span><b>{shown.length}{shown.length !== table.length && <small> of {table.length}</small>}</b></div>

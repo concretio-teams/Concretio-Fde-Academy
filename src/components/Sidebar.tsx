@@ -1,6 +1,6 @@
 import { memo, useState } from 'react';
 import { syncLabel } from '../pages/Login';
-import { useAuth } from '../lib/auth';
+import { roleOf, useAuth } from '../lib/auth';
 import { href } from '../lib/router';
 import { PAGES } from '../lib/search';
 import { nextAction, overall } from '../lib/stats';
@@ -95,11 +95,22 @@ function SidebarView({ active, open, collapsed, onToggleCollapsed, onHelp }: Pro
         <button type="button" className="morebtn" onClick={toggleMore} aria-expanded={more} title={more ? 'Show fewer pages' : 'Show every page'}>
           <Icon name="list" /><span className="lbl">{more ? 'Show fewer pages' : 'More pages'}</span>
         </button>
-        {auth.user?.admin && (
+        {roleOf(auth.user) === 'admin' && (
           <div className="navgroup">
             <div className="navhead lbl">Admin</div>
             <a href="#/admin" className={active === 'admin' ? 'active' : ''} title="Cohort progress" aria-current={active === 'admin' ? 'page' : undefined}>
               <Icon name="chart" /><span className="lbl">Cohort</span>
+            </a>
+            <a href="#/users" className={active === 'users' ? 'active' : ''} title="People and roles" aria-current={active === 'users' ? 'page' : undefined}>
+              <Icon name="grid" /><span className="lbl">Users and roles</span>
+            </a>
+          </div>
+        )}
+        {roleOf(auth.user) === 'manager' && (
+          <div className="navgroup">
+            <div className="navhead lbl">Manager</div>
+            <a href="#/admin" className={active === 'admin' ? 'active' : ''} title="Progress of your direct reports" aria-current={active === 'admin' ? 'page' : undefined}>
+              <Icon name="chart" /><span className="lbl">My team</span>
             </a>
           </div>
         )}
