@@ -250,7 +250,7 @@ export function FinalPage() {
       {certified && (
         <div className="hero" style={{ marginBottom: 18 }}>
           <div className="kicker">Certified</div>
-          <h2>Concretio FDE Academy complete</h2>
+          <h2>FDE Program complete</h2>
           <p>Theory {fin ? Math.round((fin.score / fin.total) * 100) : 0}%{sfx && sfFin ? `, Salesforce exam ${Math.round((sfFin.score / sfFin.total) * 100)}%` : ''} and all practical tasks done. You are ready to use Claude Code on client work.</p>
         </div>
       )}

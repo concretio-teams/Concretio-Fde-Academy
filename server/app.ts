@@ -410,7 +410,7 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
     res.json({ user: publicUser({ ...target, managerId: raw }) });
   }));
 
-  /* ---------------- Courses. FDE Academy is built in (course 1); the rest are made by admins ---------------- */
+  /* ---------------- Courses. The FDE Program is built in (course 1); the rest are made by admins ---------------- */
   // Catalog card: never the lesson text or the quiz, just enough to list the course.
   const card = (c: Course) => ({
     id: c.id, slug: c.slug, title: c.title, summary: c.summary, status: c.status, builtin: !!c.builtin,
@@ -486,7 +486,7 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
 
   // Saves new content. The link (slug) never changes, so shared links keep working after a rename.
   app.put('/api/admin/courses/:id', requireUser, requireRole('admin'), wrap(async (req, res) => {
-    if (req.params.id === FDE_COURSE.id) return res.status(409).json({ error: 'The FDE Academy course is built in and cannot be edited here' });
+    if (req.params.id === FDE_COURSE.id) return res.status(409).json({ error: 'The FDE Program is built in and cannot be edited here' });
     const store = await getStore();
     const c = await store.getCourse(req.params.id);
     if (!c) return res.status(404).json({ error: 'Course not found' });
@@ -502,7 +502,7 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
   app.patch('/api/admin/courses/:id/status', requireUser, requireRole('admin'), wrap(async (req, res) => {
     const status = req.body?.status as CourseStatus;
     if (!COURSE_STATUSES.includes(status)) return res.status(400).json({ error: 'Status must be draft, published or archived' });
-    if (req.params.id === FDE_COURSE.id) return res.status(409).json({ error: 'The FDE Academy course is always published' });
+    if (req.params.id === FDE_COURSE.id) return res.status(409).json({ error: 'The FDE Program is always published' });
     const store = await getStore();
     const c = await store.getCourse(req.params.id);
     if (!c) return res.status(404).json({ error: 'Course not found' });

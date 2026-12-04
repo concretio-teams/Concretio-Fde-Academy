@@ -5,9 +5,9 @@ import { Button } from '../ui';
 
 const SEEN_KEY = 'cca-has-account';
 const POINTS: [string, string][] = [
-  ['Short lessons, each with a quiz', 'Learn Claude Code the way client teams use it.'],
-  ['Hands-on practice', 'Exercises and assignments on real code, not slides.'],
-  ['A plan that fits you', 'Tell us your level, goal and time. We build the path.'],
+  ['Onboarding for new joiners', 'Everything you need in your first week, in short lessons.'],
+  ['The FDE Program', 'Learn Claude Code the way client teams use it, with hands-on practice.'],
+  ['Progress that follows you', 'Quizzes, certificates and your progress, saved to your account.'],
 ];
 
 /** The first page for anyone who is not signed in. The whole academy sits behind it. */
@@ -38,13 +38,13 @@ export function AuthScreen() {
       <aside className="authside">
         <img src={LOGO_FULL} alt="Concretio" height={30} />
         <div className="authpitch">
-          <div className="kicker">FDE Academy</div>
-          <h1>Learn to build with Claude Code, the way client teams do.</h1>
+          <div className="kicker">Concretio Academy</div>
+          <h1>Learn what you need at Concretio, one course at a time.</h1>
           <ul>
             {POINTS.map(([t, d]) => <li key={t}><b>{t}</b><span>{d}</span></li>)}
           </ul>
         </div>
-        <small>Concretio FDE Academy</small>
+        <small>Concretio Academy</small>
       </aside>
 
       <main className="authmain">

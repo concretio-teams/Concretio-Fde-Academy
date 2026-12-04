@@ -1,4 +1,4 @@
-// Courses on the platform. FDE Academy is built in (its content lives in src/content); every other course is
+// Courses on Concretio Academy. The FDE Program is built in (its content lives in src/content); every other course is
 // made by an admin and stored in the database. Shared by the server (validation) and the app (types).
 
 export type CourseStatus = 'draft' | 'published' | 'archived';
@@ -10,14 +10,14 @@ export interface CourseBody { lessons: CourseLesson[]; quiz: CourseQuestion[]; p
 
 export interface Course {
   id: string; slug: string; title: string; summary: string; status: CourseStatus;
-  builtin?: boolean; // FDE Academy: content in code, cannot be edited here
+  builtin?: boolean; // FDE Program: content in code, cannot be edited here
   body: CourseBody | null;
   createdBy: string | null; createdAt: number; updatedAt: number; publishedAt: number | null;
 }
 
-/** The FDE Academy is course 1. Its progress keeps living in the existing progress fields, so nothing moves. */
+/** The FDE Program is course 1. Its progress keeps living in the existing progress fields, so nothing moves. */
 export const FDE_COURSE: Course = {
-  id: 'fde', slug: 'fde', title: 'FDE Academy: AI assisted engineering with Claude Code', builtin: true, status: 'published',
+  id: 'fde', slug: 'fde', title: 'FDE Program: AI assisted engineering with Claude Code', builtin: true, status: 'published',
   summary: 'Nine modules, from your first prompt to an end to end client case. Lessons, quizzes, playground exercises, assignments and a final assessment.',
   body: null, createdBy: null, createdAt: 0, updatedAt: 0, publishedAt: 0,
 };

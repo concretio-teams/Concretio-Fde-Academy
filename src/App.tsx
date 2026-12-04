@@ -12,6 +12,7 @@ import { UsersPage } from './pages/Users';
 import { ActivityPage } from './pages/Activity';
 import { CatalogPage, CoursePage, ProfilePage } from './pages/Courses';
 import { NotificationBell } from './components/Notifications';
+import { isFdeRoute } from './lib/fde';
 import { JourneyPage } from './pages/Journey';
 import { AuthScreen } from './pages/AuthScreen';
 import { Onboarding } from './pages/Onboarding';
@@ -83,7 +84,7 @@ export function App() {
       else if (e.key.toLowerCase() === 'c') { window.location.hash = nextAction(progressRef.current).href; }
       else if (e.key.toLowerCase() === 'g') { gPressed.current = Date.now(); }
       else if (Date.now() - gPressed.current < 1200) {
-        const dest: Record<string, string> = { d: '#/', p: '#/path', l: '#/playground' };
+        const dest: Record<string, string> = { h: '#/', d: '#/fde', p: '#/path', l: '#/playground' };
         const k = e.key.toLowerCase();
         if (dest[k]) { window.location.hash = dest[k]; gPressed.current = 0; }
       }
@@ -96,12 +97,14 @@ export function App() {
   // If the API is unreachable (static hosting, offline), the app opens as before and saves locally.
   if (auth.status === 'loading' || (auth.status === 'user' && !loaded)) return <div className="splash"><img src={LOGO_FULL} alt="Concretio" height={30} /><div className="spin" aria-label="Loading" /></div>;
   if (auth.status === 'guest') return <AuthScreen />;
-  if (auth.status === 'user' && !p.profile.done) return <Onboarding />;
-
   const [a, b, c] = route;
+  // The FDE setup questions (level, goal, time) belong to the FDE Program: asked the first time someone opens it,
+  // never to a new joiner who only takes Onboarding.
+  if (auth.status === 'user' && !p.profile.done && isFdeRoute(a)) return <Onboarding />;
 
   let page;
-  if (!a) page = <Dashboard />;
+  if (!a) page = <CatalogPage />;
+  else if (a === 'fde') page = <Dashboard />;
   else if (a === 'start') page = <StartPage />;
   else if (a === 'glossary') page = <GlossaryPage />;
   else if (a === 'path') page = <PathPage />;
@@ -125,22 +128,22 @@ export function App() {
   else if (a === 'courses' && b) page = <CoursePage key={b} slug={b} part={c} sub={route[3]} />;
   else if (a === 'courses') page = <CatalogPage />;
   else if (a === 'profile') page = <ProfilePage />;
-  else page = <PageHead title="Page not found"><a href={href()}>Back to dashboard</a></PageHead>;
+  else page = <PageHead title="Page not found"><a href={href()}>Back to Home</a></PageHead>;
 
   // The highlight follows the click immediately; the page below catches up without blocking it.
   const activeRoute = now[0];
-  const active = activeRoute === 'lesson' ? 'path' : activeRoute ?? '';
+  const active = activeRoute === 'lesson' ? 'path' : activeRoute === 'courses' && !now[1] ? '' : activeRoute ?? '';
   return (
     <div className={`app${collapsed ? ' rail' : ''}${collapsed && !peek ? ' collapsed' : ''}${collapsed && peek ? ' peek' : ''}`}>
       <div className="mobilebar">
         <button className="iconbtn" onClick={() => setOpen(!open)} aria-label="Menu" aria-expanded={open}><Icon name="menu" size={20} /></button>
-        <a href="#/" className="mobilebrand" aria-label="Concretio FDE Academy, home"><img src={LOGO_FULL} alt="Concretio" height={22} /><span>FDE Academy</span></a>
+        <a href="#/" className="mobilebrand" aria-label="Concretio Academy, home"><img src={LOGO_FULL} alt="Concretio" height={22} /><span>Academy</span></a>
         <button className="iconbtn" onClick={() => setSearchOpen(true)} aria-label="Search"><Icon name="search" size={20} /></button>
         <button className="iconbtn" data-tree-target onClick={() => openTree('view')} aria-label="My growth tree"><MiniTree pct={overall(p).pct} size={24} /></button>
         <NotificationBell />
         <a className="btn sm primary" href="#/login">{auth.status === 'user' ? 'Account' : 'Sign in'}</a>
       </div>
-      <Sidebar active={active} open={open} collapsed={collapsed && !peek} peeking={collapsed && peek} onToggleCollapsed={lockToggle} onPeek={onPeek} onHelp={openHelp} />
+      <Sidebar active={active} activeSub={now[1]} open={open} collapsed={collapsed && !peek} peeking={collapsed && peek} onToggleCollapsed={lockToggle} onPeek={onPeek} onHelp={openHelp} />
       {open && <div className="scrim" onClick={() => setOpen(false)} />}
       <main className="main"><NotificationBell className="notif-desk" />{page}</main>
       <SearchPalette />

@@ -1,5 +1,5 @@
 // Course catalog, course home, lesson reader, course quiz and the profile page.
-// FDE Academy is course 1: its card opens the existing dashboard, so nothing about it changes.
+// The FDE Program is course 1: its card opens its own dashboard (#/fde), so nothing inside it changes.
 import { useEffect, useState } from 'react';
 import type { Course } from '../../shared/courses';
 import type { CourseProgress } from '../../shared/progress';
@@ -49,9 +49,26 @@ function Problem({ error, what }: { error: string; what: string }) {
   return (
     <div className="card stack">
       <b>{error === 'not-found' ? `This ${what} does not exist or is not published yet.` : error}</b>
-      <div><LinkButton href={href('courses')} size="sm">Back to all courses</LinkButton></div>
+      <div><LinkButton href="#/" size="sm">Back to Home</LinkButton></div>
     </div>
   );
+}
+
+/** Published courses for the menu. Loaded once per page load and shared by every caller. */
+let menuCourses: Promise<CourseCard[]> | null = null;
+export function useMenuCourses(enabled: boolean): CourseCard[] {
+  const [list, setList] = useState<CourseCard[]>([]);
+  useEffect(() => {
+    if (!enabled) return;
+    menuCourses ??= fetch('/api/courses', { credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : { courses: [] }))
+      .then((j) => ((j.courses ?? []) as CourseCard[]).filter((c) => c.status === 'published'))
+      .catch(() => { menuCourses = null; return []; });
+    let live = true;
+    void menuCourses.then((l) => live && setList(l));
+    return () => { live = false; };
+  }, [enabled]);
+  return list;
 }
 
 /* ---------------- Catalog ---------------- */
@@ -65,15 +82,15 @@ export function CatalogPage() {
 
   // With no API (static hosting), the FDE course still works from this browser.
   const list: CourseCard[] = res.state === 'ok' ? res.data
-    : [{ id: 'fde', slug: 'fde', title: 'FDE Academy', summary: 'AI assisted engineering with Claude Code.', status: 'published', builtin: true, lessons: null, questions: null, updatedAt: 0, publishedAt: 0 }];
+    : [{ id: 'fde', slug: 'fde', title: 'FDE Program', summary: 'AI assisted engineering with Claude Code.', status: 'published', builtin: true, lessons: null, questions: null, updatedAt: 0, publishedAt: 0 }];
   const n = q.trim().toLowerCase();
   const shown = list.filter((c) => !n || (c.title + ' ' + c.summary).toLowerCase().includes(n));
   const mine = (c: CourseCard) => (c.builtin ? fde : coursePct(c, p.courses[c.id]));
 
   return (
     <div className="stack">
-      <PageHead kicker="Learning" title="Courses">Every course open to you. Pick one to start or carry on where you left off.</PageHead>
-      {res.state === 'error' && <p className="muted">Could not load the full list: {res.error} Showing the FDE Academy only.</p>}
+      <PageHead kicker="Concretio Academy" title={auth.user?.name ? `Welcome, ${auth.user.name.split(' ')[0]}` : 'Your courses'}>Every course open to you. Pick one to start or carry on where you left off.</PageHead>
+      {res.state === 'error' && <p className="muted">Could not load the full list: {res.error} Showing the FDE Program only.</p>}
       <div className="row">
         <input className="input catq" type="search" placeholder="Search courses" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search courses" />
         {admin && <span className="muted catnote">Admins also see drafts and archived courses here.</span>}
@@ -83,7 +100,7 @@ export function CatalogPage() {
         {shown.map((c) => {
           const pct = mine(c);
           return (
-            <a key={c.id} className="card click coursecard" href={c.builtin ? '#/' : href('courses', c.slug)}>
+            <a key={c.id} className="card click coursecard" href={c.builtin ? '#/fde' : href('courses', c.slug)}>
               <div className="row cc-top">
                 <span className="cc-icon" aria-hidden="true"><Icon name={c.builtin ? 'award' : 'book'} /></span>
                 {c.builtin && <Badge tone="accent">Course 1</Badge>}
@@ -92,7 +109,7 @@ export function CatalogPage() {
               <h3>{c.title}</h3>
               <p className="muted">{c.summary || 'No summary yet.'}</p>
               <div className="cc-meta muted">
-                {c.builtin ? 'Opens your FDE dashboard' : `${c.lessons ?? 0} lesson${c.lessons === 1 ? '' : 's'}${c.questions ? `, quiz of ${c.questions}` : ''}`}
+                {c.builtin ? 'Opens the FDE dashboard' : `${c.lessons ?? 0} lesson${c.lessons === 1 ? '' : 's'}${c.questions ? `, quiz of ${c.questions}` : ''}`}
               </div>
               <div className="cc-prog"><Progress value={pct} tone={pct === 100 ? 'ok' : undefined} /><span>{pct === 100 ? 'Done' : pct ? `${pct}%` : 'Not started'}</span></div>
             </a>
@@ -107,7 +124,7 @@ export function CatalogPage() {
 /* ---------------- One course: home, lesson, quiz ---------------- */
 export function CoursePage({ slug, part, sub }: { slug: string; part?: string; sub?: string }) {
   const res = useApi(`/api/courses/${encodeURIComponent(slug)}`, (j) => j.course as Course);
-  useEffect(() => { if (slug === 'fde') window.location.hash = '#/'; }, [slug]);
+  useEffect(() => { if (slug === 'fde') window.location.hash = '#/fde'; }, [slug]);
   if (res.state === 'loading') return <p className="muted">Loading the course...</p>;
   if (res.state === 'error') return <Problem error={res.error} what="course" />;
   const c = res.data;
@@ -120,7 +137,7 @@ export function CoursePage({ slug, part, sub }: { slug: string; part?: string; s
 function Crumbs({ c, here }: { c: Course; here?: string }) {
   return (
     <nav className="crumbs muted" aria-label="Breadcrumb">
-      <a href={href('courses')}>Courses</a> / {here ? <><a href={href('courses', c.slug)}>{c.title}</a> / <span>{here}</span></> : <span>{c.title}</span>}
+      <a href="#/">Home</a> / {here ? <><a href={href('courses', c.slug)}>{c.title}</a> / <span>{here}</span></> : <span>{c.title}</span>}
     </nav>
   );
 }
@@ -303,13 +320,13 @@ export function ProfilePage() {
           {mine.map((c) => {
             const pct = c.builtin ? overall(p).pct : coursePct(c, p.courses[c.id]);
             return (
-              <a key={c.id} className="mycourse" href={c.builtin ? '#/' : href('courses', c.slug)}>
+              <a key={c.id} className="mycourse" href={c.builtin ? '#/fde' : href('courses', c.slug)}>
                 <span>{c.title}</span>
                 <div className="cc-prog"><Progress value={pct} tone={pct === 100 ? 'ok' : undefined} /><span>{pct}%</span></div>
               </a>
             );
           })}
-          <LinkButton href={href('courses')} size="sm">Browse all courses</LinkButton>
+          <LinkButton href="#/" size="sm">Browse all courses</LinkButton>
         </div>
       </div>
     </div>

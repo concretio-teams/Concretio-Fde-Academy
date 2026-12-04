@@ -1,6 +1,10 @@
-# Concretio FDE Academy
+# Concretio Academy
 
-Interactive, self-paced academy that turns developers into confident AI-assisted engineers with Claude Code, and lays the foundation for our Forward Deployed Engineer (FDE) program.
+Concretio's learning platform. Home (`#/`) lists every course open to you:
+
+- **FDE Program** (built in, course 1): the self-paced program that turns developers into confident AI-assisted engineers with Claude Code. Its dashboard is at `#/fde`; its pages show in the menu while you are inside it, and its setup questions are asked the first time you open it.
+- **Onboarding** (sample content): seeded once by `server/seed.ts` as an ordinary course, so admins can edit, replace or archive it. Replace the sample text before launch.
+- Any course an admin creates and publishes.
 
 ## What is inside
 

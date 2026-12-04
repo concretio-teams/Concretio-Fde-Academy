@@ -868,3 +868,9 @@ tr.mbroff .mbrwho b { color: var(--muted); }
   .lessonnav > * { flex: 1 1 auto; text-align: center; }
   .lessonnav .grow { display: none; }
 }
+
+/* ---- menu: the FDE Program's own pages sit under its course link ---- */
+.nav a.incourse:not(.active) { color: var(--side-text, inherit); font-weight: 600; }
+.fdenav { margin-left: 12px; padding-left: 8px; border-left: 1px solid var(--side-line); }
+.fdenav .navgroup { margin-top: 4px; }
+.app.collapsed .fdenav { margin-left: 0; padding-left: 0; border-left: 0; }

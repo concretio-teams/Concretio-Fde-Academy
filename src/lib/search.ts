@@ -22,10 +22,10 @@ const bodyOf = (v: unknown) => { const out: string[] = []; collect(v, out); retu
 let index: Entry[] | null = null;
 
 export const PAGES: [string, string, string][] = [
-  ['courses', 'All courses', 'Every course open to you, FDE Academy included'],
+  ['', 'Home', 'All your courses: Onboarding, the FDE Program and more'],
   ['profile', 'My profile', 'Your role, manager and courses'],
   ['start', 'Start here', 'Pick your level and see how the academy works'],
-  ['', 'Dashboard', 'Progress, next step and achievements'],
+  ['fde', 'FDE dashboard', 'FDE Program: progress, next step and achievements'],
   ['journey', 'Journey', 'Your step by step tree: done, next and still to do'],
   ['setup', 'My plan and answers', 'Change your level, goal and weekly time'],
   ['wall', 'Program wall', 'Who is moving through the Salesforce FDE program and what they have finished'],

@@ -51,7 +51,7 @@ export function Onboarding() {
   const skip = () => {
     if (!sf && track) actions.setTrack(track);
     actions.setProfile(null, null, sf);
-    window.location.hash = '#/';
+    window.location.hash = '#/fde';
   };
 
   const options: Opt[] | null =

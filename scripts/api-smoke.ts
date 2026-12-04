@@ -236,7 +236,10 @@ try {
 
   // ---- courses as data (FDE is built-in course 1) ----
   const slugs = async (c: Client) => ((await c.call('GET', '/api/courses')).j?.courses ?? []).map((x: { slug: string }) => x.slug);
-  check('the catalog starts with the built-in FDE course', JSON.stringify(await slugs(pw)) === '["fde"]');
+  check('the catalog starts with FDE and the sample Onboarding course', JSON.stringify(await slugs(pw)) === '["fde","onboarding"]', JSON.stringify(await slugs(pw)));
+  const onb = (await pw.call('GET', '/api/courses/onboarding')).j?.course;
+  check('the sample Onboarding course is published with lessons and a quiz, no answers', onb?.status === 'published' && onb?.body?.lessons?.length === 5 && onb?.body?.quiz?.length === 5 && onb.body.quiz.every((q: { answer: number }) => q.answer === -1));
+  check('the sample Onboarding course can be taken', (await pw.call('POST', '/api/courses/onboarding/quiz', { answers: [1, 2, 1, 1, 1] })).j?.passed === true);
   check('the FDE course opens by slug', (await pw.call('GET', '/api/courses/fde')).j?.course?.builtin === true);
   const draftBody = { title: 'Security basics', summary: 'Short course', body: { lessons: [{ title: 'Passwords', body: 'Use a manager.' }, { title: 'Phishing', body: 'Check the sender.' }], quiz: [{ q: 'Reuse passwords?', options: ['Yes', 'No'], answer: 1 }, { q: 'Click unknown links?', options: ['Yes', 'No', 'Maybe'], answer: 1 }], passMark: 50 } };
   check('a learner cannot create a course', (await pw.call('POST', '/api/admin/courses', draftBody)).s === 403);

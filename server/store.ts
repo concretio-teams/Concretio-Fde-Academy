@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { sanitize, type ProgressData } from '../shared/progress.js';
 import type { Course } from '../shared/courses.js';
+import { seedCourses } from './seed.js';
 
 export const ROLES = ['admin', 'manager', 'learner'] as const;
 export type Role = (typeof ROLES)[number];
@@ -251,7 +252,9 @@ let cached: Promise<Store> | null = null;
 export function getStore(): Promise<Store> {
   if (!cached) {
     const url = process.env.DATABASE_URL;
-    cached = url ? createPgStore(url) : createFileStore(process.env.DATA_FILE || path.join(process.cwd(), '.data', 'db.json'));
+    const made = url ? createPgStore(url) : createFileStore(process.env.DATA_FILE || path.join(process.cwd(), '.data', 'db.json'));
+    // Adds the sample Onboarding course once, if no course with that link exists yet.
+    cached = made.then(async (s) => { await seedCourses(s); return s; });
     cached.catch(() => { cached = null; }); // retry on next request after a failed connect
   }
   return cached;

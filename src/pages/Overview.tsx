@@ -101,7 +101,7 @@ export function Dashboard() {
   if (fresh && plan) return (
     <>
       <div className="hero" style={{ marginBottom: 20 }}>
-        <div className="kicker">Concretio FDE Academy</div>
+        <div className="kicker">FDE Program</div>
         <h1>Your plan is ready.</h1>
         <p className="muted">{plan.modules.length} module{plan.modules.length === 1 ? '' : 's'}, {hours(plan.minutesLeft)} of lessons and assignments{plan.weeks ? `, about ${plan.weeks} week${plan.weeks === 1 ? '' : 's'} at ${plan.hoursPerWeek} hours a week` : ''}. Nothing is locked, so you can open any module whenever you like.</p>
         <div className="row"><LinkButton variant="primary" href={next.href}>{next.label}</LinkButton></div>
@@ -114,7 +114,7 @@ export function Dashboard() {
   if (fresh) return (
     <>
       <div className="hero" style={{ marginBottom: 20 }}>
-        <div className="kicker">Concretio FDE Academy</div>
+        <div className="kicker">FDE Program</div>
         <h1>Welcome. Which of these sounds like you?</h1>
         <p className="muted">FDE stands for Forward Deployed Engineer: a developer who works with a client to solve their real problem. By the end you can use Claude Code safely on real work. One click takes you to your first lesson. About {hours(totalMinutes().lessons + totalMinutes().assignments).replace('about ', '')} of lessons and practice in total, at your own pace, and nothing is locked.</p>
         <LevelPicker />
@@ -138,7 +138,7 @@ export function Dashboard() {
       <div className="hero row" style={{ gap: 24, marginBottom: 20 }}>
         <Ring value={o.pct} label="complete" />
         <div style={{ flex: 1, minWidth: 240 }}>
-          <div className="kicker">Concretio FDE Academy</div>
+          <div className="kicker">FDE Program</div>
           <h1>{o.done === 0 ? 'Welcome. Start your first lesson.' : 'Keep going, you are making progress.'}</h1>
           <p className="muted">From AI coding tool user to confident AI-assisted engineer. {allLessons.length} lessons, {allExercises.length} exercises, {allAssignments.length} assignments and a final assessment.</p>
           <div className="row">

@@ -46,11 +46,11 @@ export function SetupPage() {
   const save = () => {
     if (sf) { if (!p.track) actions.setTrack('new'); } else if (track) actions.setTrack(track);
     actions.setProfile(sf ? null : goal, time, sf);
-    window.location.hash = '#/';
+    window.location.hash = '#/fde';
   };
   const skip = () => {
     if (first) actions.setProfile(p.profile.goal, p.profile.time, sf);
-    window.location.hash = '#/';
+    window.location.hash = '#/fde';
   };
 
   return (

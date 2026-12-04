@@ -21,7 +21,7 @@ export interface CourseQuizResult { best: number; total: number; passed: boolean
 export interface CourseProgress { lessons: Record<string, number>; quiz: CourseQuizResult | null }
 export interface ProgressData {
   theme: 'light' | 'dark';
-  /** Admin-made courses, by course id. The FDE Academy keeps using the fields below, unchanged. */
+  /** Admin-made courses, by course id. The FDE Program keeps using the fields below, unchanged. */
   courses: Record<string, CourseProgress>;
   track: Track | null; // starting level picked on the Start page
   profile: Profile;

@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { Fragment, memo, useState } from 'react';
 import { roleOf, useAuth } from '../lib/auth';
 import { href } from '../lib/router';
 import { PAGES } from '../lib/search';
@@ -8,29 +8,33 @@ import { Icon, type IconName } from '../ui/icons';
 import { modKey, setSearchOpen } from './SearchPalette';
 import { TreeButton } from './Tree';
 import { ProfileMenu } from './ProfileMenu';
+import { useMenuCourses } from '../pages/Courses';
+import { isFdeRoute } from '../lib/fde';
 
 const BASE = import.meta.env.BASE_URL;
 export const LOGO_FULL = `${BASE}brand/concretio-logo-white.webp`;
 export const LOGO_MARK = `${BASE}brand/concretio-balloon.webp`;
 
 const ICON: Record<string, IconName> = {
-  courses: 'book', start: 'flag', '': 'grid', journey: 'route', salesforce: 'award', wall: 'flag', tiers: 'award', setup: 'pencil', path: 'list', resources: 'book', glossary: 'list',
+  '': 'home', fde: 'grid', start: 'flag', journey: 'route', salesforce: 'award', wall: 'flag', tiers: 'award', setup: 'pencil', path: 'list', resources: 'book', glossary: 'list',
   playground: 'play', knowledge: 'help', assignments: 'pencil', final: 'award', progress: 'chart',
 };
 
 // Same pages as search, grouped the way a learner thinks: learn it, practice it, prove it.
 const SECTIONS: [string, string[]][] = [
-  ['Learn', ['start', '', 'journey', 'salesforce', 'wall', 'tiers', 'path', 'resources', 'glossary', 'setup']],
+  ['Learn', ['start', 'fde', 'journey', 'salesforce', 'wall', 'tiers', 'path', 'resources', 'glossary', 'setup']],
   ['Practice', ['playground', 'knowledge', 'assignments']],
   ['Prove', ['final', 'progress']],
 ];
 // What a first-time visitor sees. Everything else is one click away under "More pages".
-const CORE = new Set(['start', '', 'journey', 'resources', 'glossary', 'playground']);
+const CORE = new Set(['start', 'fde', 'journey', 'resources', 'glossary', 'playground']);
 const MORE_KEY = 'cca-nav-more';
 const labelOf = (k: string) => PAGES.find((p) => p[0] === k)?.[1] ?? k;
 
 interface Props {
   active: string; // key of the highlighted page, updates immediately on click
+  /** Second part of the route, for example the course link in #/courses/onboarding. */
+  activeSub?: string;
   open: boolean; // mobile drawer
   collapsed: boolean;
   /** The sidebar is unlocked (collapsed to a rail) but open for now because the pointer is over it. */
@@ -40,7 +44,7 @@ interface Props {
   onHelp: () => void;
 }
 
-function SidebarView({ active, open, collapsed, peeking = false, onToggleCollapsed, onPeek, onHelp }: Props) {
+function SidebarView({ active, activeSub, open, collapsed, peeking = false, onToggleCollapsed, onPeek, onHelp }: Props) {
   const p = useProgress();
   const auth = useAuth();
   const o = overall(p);
@@ -59,11 +63,14 @@ function SidebarView({ active, open, collapsed, peeking = false, onToggleCollaps
     return CORE.has(k) || more || active === k;
   };
   // "Start here" is for the first visit only. Once a level is picked or a lesson opened it only adds noise.
+  const inFde = isFdeRoute(active);
+  const listed = useMenuCourses(auth.status === 'user');
+  const courses = listed.length ? listed : [{ id: 'fde', slug: 'fde', title: 'FDE Program', builtin: true }];
   const started = !!p.track || Object.keys(p.lessonsViewed).length > 0 || o.done > 0;
   return (
     <aside className={`sidebar ${open ? 'open' : ''}`} aria-label="Main navigation" onMouseEnter={() => onPeek?.(true)} onMouseLeave={() => onPeek?.(false)}>
       <div className="brand">
-        <a href="#/" className="brandlink" aria-label="Concretio FDE Academy, home">
+        <a href="#/" className="brandlink" aria-label="Concretio Academy, home">
           <img className="logo-full" src={LOGO_FULL} alt="Concretio" height={26} />
           <img className="logo-mark" src={LOGO_MARK} alt="Concretio" width={30} height={30} />
         </a>
@@ -73,27 +80,38 @@ function SidebarView({ active, open, collapsed, peeking = false, onToggleCollaps
           <Icon name={collapsed || peeking ? 'chevronsRight' : 'chevronsLeft'} />
         </button>
       </div>
-      <div className="product lbl">FDE Academy</div>
+      <div className="product lbl">Concretio Academy</div>
 
       <button className="searchbtn" onClick={() => setSearchOpen(true)} title={`Search (${modKey} K)`}>
         <Icon name="search" /><span className="lbl">Search</span><kbd className="lbl">{modKey} K</kbd>
       </button>
 
-      <a className="continue" href={next.href} title={`${next.label}: ${next.why}`}>
-        <span className="lbl"><small>{next.verb}</small><b>{next.target}</b></span>
-        <Icon name="arrow" />
-      </a>
-
-      <TreeButton />
+      {inFde && (
+        <>
+          <a className="continue" href={next.href} title={`${next.label}: ${next.why}`}>
+            <span className="lbl"><small>{next.verb}</small><b>{next.target}</b></span>
+            <Icon name="arrow" />
+          </a>
+          <TreeButton />
+        </>
+      )}
 
       <nav className="nav" aria-label="Pages">
-        {auth.status === 'user' && (
-          <div className="navgroup">
-            <a href="#/courses" className={active === 'courses' ? 'active' : ''} title="Every course open to you" aria-current={active === 'courses' ? 'page' : undefined}>
-              <Icon name="book" /><span className="lbl">All courses</span>
-            </a>
-          </div>
-        )}
+        <div className="navgroup">
+          <a href="#/" className={active === '' ? 'active' : ''} title="Home: all your courses" aria-current={active === '' ? 'page' : undefined}>
+            <Icon name="home" /><span className="lbl">Home</span>
+          </a>
+        </div>
+        <div className="navgroup">
+          <div className="navhead lbl">My courses</div>
+          {courses.map((c) => {
+            const on = c.builtin ? inFde : active === 'courses' && activeSub === c.slug;
+            return (
+              <Fragment key={c.id}>
+              <a href={c.builtin ? '#/fde' : href('courses', c.slug)} className={`${on ? 'incourse' : ''}${on && !c.builtin ? ' active' : ''}`} title={c.title} aria-current={on && !c.builtin ? 'page' : undefined}>
+                <Icon name={c.builtin ? 'award' : 'book'} /><span className="lbl">{c.builtin ? 'FDE Program' : shortTitle(c.title)}</span>
+              </a>
+            {c.builtin && inFde && <div className="fdenav">
         {SECTIONS.map(([title, keys]) => ({ title, keys: keys.filter(visible) })).filter((s) => s.keys.length > 0).map(({ title, keys }) => (
           <div key={title} className="navgroup">
             <div className="navhead lbl">{title}</div>
@@ -107,6 +125,11 @@ function SidebarView({ active, open, collapsed, peeking = false, onToggleCollaps
         <button type="button" className="morebtn" onClick={toggleMore} aria-expanded={more} title={more ? 'Show fewer pages' : 'Show every page'}>
           <Icon name="list" /><span className="lbl">{more ? 'Show fewer pages' : 'More pages'}</span>
         </button>
+        </div>}
+              </Fragment>
+            );
+          })}
+        </div>
         {roleOf(auth.user) === 'admin' && (
           <div className="navgroup">
             <div className="navhead lbl">Admin</div>
@@ -137,10 +160,10 @@ function SidebarView({ active, open, collapsed, peeking = false, onToggleCollaps
       </nav>
 
       <div className="side-foot">
-        <div className="sideprogress lbl">
+        {inFde && <div className="sideprogress lbl">
           <div className="sp-row"><span>{o.pct}% complete</span><span>{st.current} day streak</span></div>
           <div className="sp-bar" role="progressbar" aria-valuenow={o.pct} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${o.pct}%` }} /></div>
-        </div>
+        </div>}
         {auth.status === 'user' && auth.user ? (
           <ProfileMenu onHelp={onHelp} />
         ) : (
@@ -164,6 +187,9 @@ function SidebarView({ active, open, collapsed, peeking = false, onToggleCollaps
     </aside>
   );
 }
+
+// The menu has little room: "Onboarding: your first week at Concretio" shows as "Onboarding".
+const shortTitle = (t: string) => t.split(':')[0]!.trim();
 
 // Re-render only when navigation or progress actually changes, not when the page content does.
 export const Sidebar = memo(SidebarView);

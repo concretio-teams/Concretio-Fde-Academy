@@ -35,7 +35,7 @@ export function LoginPage() {
           </div>
           <p className="muted small" style={{ marginTop: 10 }}>Your progress, quiz scores and assignments sync automatically and follow you to any device.</p>
           <div className="row">
-            <Button variant="primary" onClick={() => go()}>Back to dashboard</Button>
+            <Button variant="primary" onClick={() => go()}>Back to Home</Button>
             <Button onClick={() => { void signOut().then(() => go()); }}>Sign out</Button>
           </div>
         </Card>
@@ -50,7 +50,7 @@ export function LoginPage() {
         <Card>
           <p>The API server is not reachable, so progress is saved in this browser only. Everything else works normally.</p>
           <p className="small muted">Running locally? Start both the web app and the API with <code>npm run dev:full</code>, then reload. On a deployed site, check <code>/api/health</code> and that <code>JWT_SECRET</code> and <code>DATABASE_URL</code> are set.</p>
-          <div className="row"><Button variant="primary" onClick={() => window.location.reload()}>Retry</Button><Button onClick={() => go()}>Back to dashboard</Button></div>
+          <div className="row"><Button variant="primary" onClick={() => window.location.reload()}>Retry</Button><Button onClick={() => go()}>Back to Home</Button></div>
         </Card>
       </>
     );

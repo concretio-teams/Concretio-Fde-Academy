@@ -40,9 +40,9 @@ export function CertificatePage({ level }: { level?: string }) {
             <p className="certsmall">This certifies that</p>
             <div className="certname">{name}</div>
             <p className="certsmall">has passed the final assessment of the</p>
-            <div className="certlevel">Claude Code FDE Academy</div>
+            <div className="certlevel">Claude Code FDE Program</div>
             <p className="certsmall">{modules.length} modules, final score {Math.round((f.score / f.total) * 100)}%</p>
-            <div className="certfoot"><span>Passed on {longDate(f.at)}</span><span>Concretio FDE Academy</span></div>
+            <div className="certfoot"><span>Passed on {longDate(f.at)}</span><span>Concretio Academy</span></div>
           </div>
         </div>
       </>
@@ -75,8 +75,8 @@ export function CertificatePage({ level }: { level?: string }) {
           <div className="certname">{name}</div>
           <p className="certsmall">has completed every required Salesforce item of the</p>
           <div className="certlevel">Salesforce FDE Program: {info.title}</div>
-          <p className="certsmall">{s.total} required items, about {fmtHours(sfMinutes(sfItems(info)))} of learning, on the Concretio FDE Academy</p>
-          <div className="certfoot"><span>Completed on {longDate(at)}</span><span>Concretio FDE Academy</span></div>
+          <p className="certsmall">{s.total} required items, about {fmtHours(sfMinutes(sfItems(info)))} of learning, on the FDE Program at Concretio Academy</p>
+          <div className="certfoot"><span>Completed on {longDate(at)}</span><span>Concretio Academy</span></div>
         </div>
       </div>
     </>
