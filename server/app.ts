@@ -2,9 +2,10 @@ import bcrypt from 'bcryptjs';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { randomInt, randomUUID } from 'node:crypto';
+import { myInsights, plausibleDay, timeByPerson, utcDay, validateEvents } from '../shared/insights.js';
 import { CREDENTIAL_ALPHABET, CREDENTIAL_ID, completion, normalizeCredential, toPublic, type CertificateRecord } from '../shared/certificates.js';
 import { DAY1_ASSIGNMENT, earnedMilestones, levelPct, reachedLevel } from '../shared/milestones.js';
-import { keepServerQuizzes, mergeProgress, sanitize } from '../shared/progress.js';
+import { keepServerQuizzes, mergeProgress, sanitize, type ProgressData } from '../shared/progress.js';
 import { COURSE_STATUSES, FDE_COURSE, forLearner, publishProblem, slugify, validateCourseInput, type Course, type CourseStatus } from '../shared/courses.js';
 import { googleConfigured, newPkce, randomToken, realGoogle, type GoogleClient } from './google.js';
 import { getStore, isRole, type Role, type UserRecord } from './store.js';
@@ -165,6 +166,9 @@ function sameOrigin(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
+/** Saved progress for someone else's eyes: the options a learner picked in quizzes are left out. */
+const withoutAnswers = (d: ProgressData): ProgressData => ({ ...d, quiz: Object.fromEntries(Object.entries(d.quiz).map(([k, { answers: _drop, ...q }]) => [k, q])) });
+
 const wrap = (fn: (req: AuthedRequest, res: Response) => Promise<unknown>) => (req: AuthedRequest, res: Response, next: NextFunction) => {
   fn(req, res).catch(next);
 };
@@ -312,7 +316,7 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
   // Cohort view. Admins see everyone; managers see only their direct reports. Password hashes never leave the server.
   app.get('/api/admin/cohort', requireUser, requireRole('admin', 'manager'), wrap(async (req, res) => {
     const rows = (await (await getStore()).listAll()).filter((r) => req.role === 'admin' || r.user.managerId === req.me!.id);
-    res.json({ scope: req.role === 'admin' ? 'all' : 'team', learners: rows.map((r) => ({ id: r.user.id, name: r.user.name, email: r.user.email, role: roleOf(r.user), managerId: r.user.managerId ?? null, disabled: !!r.user.disabled, joined: r.user.createdAt, updatedAt: r.progress?.updatedAt ?? 0, data: r.progress?.data ?? null })) });
+    res.json({ scope: req.role === 'admin' ? 'all' : 'team', learners: rows.map((r) => ({ id: r.user.id, name: r.user.name, email: r.user.email, role: roleOf(r.user), managerId: r.user.managerId ?? null, disabled: !!r.user.disabled, joined: r.user.createdAt, updatedAt: r.progress?.updatedAt ?? 0, data: r.progress ? withoutAnswers(r.progress.data) : null })) });
   }));
 
   // Admin dashboard: the health of the whole platform in one call. Counts only, never a password, hash or Google id.
@@ -641,6 +645,33 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
     await logActivity(req.me!.id, `${req.me!.name} ${revoked ? 'revoked' : 'reinstated'} the certificate ${c.id} of ${c.name} for ${c.courseTitle}`);
     await notify([{ userId: c.userId, text: revoked ? `Your certificate for ${c.courseTitle} was revoked by an admin.` : `Your certificate for ${c.courseTitle} is valid again.`, link: '#/profile' }]);
     res.json({ certificate: toPublic({ ...c, revokedAt: at, revokedBy: revoked ? req.me!.id : null }) });
+  }));
+
+  // ---- Learner insights ----
+  // The app sends the seconds a lesson was open (tab visible) every 30 seconds. The server stamps the time itself.
+  app.post('/api/events', requireUser, wrap(async (req, res) => {
+    if (limited(`events:${req.userId}`, 10, 60_000)) return res.status(429).json({ error: 'Too many events' });
+    const store = await getStore();
+    const ids = new Set((await store.listCourses()).map((c) => c.id));
+    const now = Date.now();
+    const v = validateEvents(req.body, (id) => id === FDE_COURSE.id || ids.has(id), now);
+    if (!v.ok) return res.status(400).json({ error: v.error });
+    await store.addEvents(v.events.map((e) => ({ ...e, id: randomUUID(), userId: req.userId!, at: now })));
+    res.json({ ok: true, saved: v.events.length });
+  }));
+  const todayOf = (req: Request) => (plausibleDay(req.query.today, Date.now()) ? (req.query.today as string) : utcDay(Date.now()));
+
+  app.get('/api/insights/me', requireUser, wrap(async (req, res) => {
+    const store = await getStore();
+    const [prog, events, courses] = await Promise.all([store.getProgress(req.userId!), store.listEvents({ userIds: [req.userId!] }), store.listCourses()]);
+    res.json({ insights: myInsights(prog?.data ?? sanitize(null), events, courses.filter((c) => c.status !== 'draft'), todayOf(req)) });
+  }));
+
+  // Time spent per person: managers get their direct reports only, admins everyone. No quiz answers here.
+  app.get('/api/insights/people', requireUser, requireRole('admin', 'manager'), wrap(async (req, res) => {
+    const store = await getStore();
+    const ids = (await store.listAll()).filter((r) => req.role === 'admin' || r.user.managerId === req.me!.id).map((r) => r.user.id);
+    res.json({ scope: req.role === 'admin' ? 'all' : 'team', people: timeByPerson(ids, await store.listEvents({ userIds: ids }), todayOf(req)) });
   }));
 
   // The program wall: only learners who opted in, and only a name, their level and their milestones. Never an email or any other progress.

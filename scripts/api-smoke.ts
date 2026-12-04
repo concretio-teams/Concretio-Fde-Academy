@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { emptyProgress, isForeignLocal, type ProgressData } from '../shared/progress';
 import { seedRefusal } from './seed-guard';
+import { dayShift, funnel, toCsv, utcDay } from '../shared/insights';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'academy-smoke-'));
 const DATA_FILE = path.join(dir, 'db.json');
@@ -349,6 +350,56 @@ try {
   check('IN3-T557: the learner is told about the revoke', (await pw.call('GET', '/api/notifications')).j?.notifications?.some((n: { text: string }) => n.text === 'Your certificate for Expense policy was revoked by an admin.'));
   check('IN3-T557: an admin reinstates it', (await boss.call('PATCH', `/api/admin/certificates/${cid}`, { revoked: false })).j?.certificate?.status === 'valid' && (await new Client().call('GET', `/api/verify/${cid}`)).j?.certificate?.status === 'valid');
   check('IN3-T557: revoke needs a true or false', (await boss.call('PATCH', `/api/admin/certificates/${cid}`, { revoked: 'yes' })).s === 400);
+  // ---- IN3-T558: learner insights, checked against a seeded set of events ----
+  const ins = new Client();
+  check('IN3-T558: a fresh learner signs up', (await ins.call('POST', '/api/auth/signup', { email: 'ines@concret.io', password: 'longenough1', name: 'Ines Insight' })).s === 201);
+  const insId: string = (await ins.call('GET', '/api/auth/me')).j?.user?.id;
+  await boss.call('PATCH', `/api/admin/users/${insId}/manager`, { managerId: leaId });
+  const T = utcDay(Date.now());
+  const tq = `?today=${T}`;
+  check('IN3-T558: with no events every number is zero', ((j) => j?.time?.total === 0 && j?.streak?.current === 0 && j?.quiz?.accuracy === null && j?.completed?.length === 0)((await ins.call('GET', `/api/insights/me${tq}`)).j?.insights));
+  // Seeded events: 600 + 300 today, 120 yesterday, 60 two days ago, 1000 nine days ago (outside the 7 day week).
+  const seeded: [string, string | null, number, number][] = [['fde', 'm1-l1', 600, 0], [made?.id, 'claims', 300, 0], ['fde', 'm1-l2', 120, -1], [made?.id, 'how', 60, -2], ['fde', 'm2-l1', 1000, -9]];
+  const { getStore } = await import('../server/store.js');
+  await (await getStore()).addEvents(seeded.map(([course, lesson, seconds, d], i) => ({ id: `seed-${i}`, userId: insId, course, lesson, seconds, day: dayShift(T, d), at: Date.now() + d * 86_400_000 })));
+  // FDE quizzes come from the browser (with the options picked); the course quiz is graded by the server: 0 of 5.
+  const ip = (await ins.call('GET', '/api/progress')).j?.data;
+  await ins.call('PUT', '/api/progress', { data: { ...ip, days: [], quiz: { 'm1-l1': { best: 2, last: 2, total: 4, attempts: 1, at: 1, answers: [0, 1, 2, 3] }, 'm1-l2': { best: 4, last: 4, total: 4, attempts: 2, at: 2, answers: [1, 1, 1, 1] } } } });
+  await ins.call('POST', '/api/courses/expense-policy/quiz', { answers: [1, 1, 1, 1, 1] });
+  const mi = (await ins.call('GET', `/api/insights/me${tq}`)).j?.insights;
+  check('IN3-T558: time spent: 2080 s in all, 1080 s this week', mi?.time?.total === 2080 && mi?.time?.week === 1080, JSON.stringify(mi?.time));
+  check('IN3-T558: time per course: FDE 1720 s, the course 360 s', mi?.time?.byCourse?.fde === 1720 && mi?.time?.byCourse?.[made?.id] === 360);
+  check('IN3-T558: 14 days of daily time, today 900 s, yesterday 120 s', mi?.time?.daily?.length === 14 && mi.time.daily[13].seconds === 900 && mi.time.daily[12].seconds === 120 && mi.time.daily[11].seconds === 60 && mi.time.daily[4].seconds === 1000 && mi.time.daily[13].day === T);
+  check('IN3-T558: streak of 3 days, best 3, 4 active days', mi?.streak?.current === 3 && mi?.streak?.best === 3 && mi?.activeDays === 4, JSON.stringify([mi?.streak, mi?.activeDays]));
+  check('IN3-T558: quiz accuracy 6 of 13 right is 46%, over 3 quizzes', mi?.quiz?.right === 6 && mi?.quiz?.questions === 13 && mi?.quiz?.accuracy === 46 && mi?.quiz?.quizzes === 3, JSON.stringify(mi?.quiz));
+  check('IN3-T558: weak topics: the failed course quiz, then the FDE lesson at 50%', mi?.weak?.map((w: { id: string }) => w.id).join() === `${made?.id},m1-l1`, JSON.stringify(mi?.weak));
+  check('IN3-T558: nothing completed yet', mi?.completed?.length === 0);
+  const teamIns = (await lea.call('GET', `/api/insights/people${tq}`)).j;
+  const leaReports = ((await boss.call('GET', '/api/admin/cohort')).j?.learners ?? []).filter((l: { managerId: string }) => l.managerId === leaId).map((l: { id: string }) => l.id).sort().join();
+  check('IN3-T558: a manager gets time for direct reports only', teamIns?.scope === 'team' && teamIns?.people?.map((x: { id: string }) => x.id).sort().join() === leaReports && leaReports.includes(insId), JSON.stringify(teamIns));
+  const inTeam = teamIns?.people?.find((x: { id: string }) => x.id === insId);
+  check('IN3-T558: the team numbers match the seeded events', inTeam?.total === 2080 && inTeam?.week === 1080 && inTeam?.byCourse?.fde === 1720 && inTeam?.lastAt > 0);
+  check('IN3-T558: the cohort API scope for a manager is direct reports only', ((await lea.call('GET', '/api/admin/cohort')).j?.learners ?? []).map((l: { id: string }) => l.id).sort().join() === leaReports);
+  const leaView = JSON.stringify((await lea.call('GET', '/api/admin/cohort')).j);
+  check('IN3-T558: a manager never receives quiz answers', leaView.includes('"m1-l1"') && !leaView.includes('"answers"'), leaView.slice(0, 200));
+  check('IN3-T558: neither does the insights API', !JSON.stringify(teamIns).includes('answers'));
+  check('IN3-T558: a learner cannot read team or org insights', (await pw.call('GET', '/api/insights/people')).s === 403);
+  const allIns = (await boss.call('GET', `/api/insights/people${tq}`)).j;
+  check('IN3-T558: an admin gets everyone', allIns?.scope === 'all' && allIns?.people?.length === (await boss.call('GET', '/api/admin/cohort')).j?.learners?.length);
+  check('IN3-T558: the learner still sees their own answers', (await ins.call('GET', '/api/progress')).j?.data?.quiz?.['m1-l1']?.answers?.join() === '0,1,2,3');
+  // The heartbeat endpoint.
+  const beat = (events: unknown) => ins.call('POST', '/api/events', { events });
+  check('IN3-T558: a heartbeat is saved', (await beat([{ course: 'fde', lesson: 'm1-l1', seconds: 30, day: T }])).j?.saved === 1);
+  check('IN3-T558: and counted', (await ins.call('GET', `/api/insights/me${tq}`)).j?.insights?.time?.total === 2110);
+  check('IN3-T558: heartbeats need a session', (await new Client().call('POST', '/api/events', { events: [{ course: 'fde', lesson: null, seconds: 30, day: T }] })).s === 401);
+  check('IN3-T558: too many seconds are refused', (await beat([{ course: 'fde', lesson: null, seconds: 5000, day: T }])).s === 400);
+  check('IN3-T558: an unknown course is refused', (await beat([{ course: 'nope', lesson: null, seconds: 30, day: T }])).s === 400);
+  check('IN3-T558: a far away day is refused', (await beat([{ course: 'fde', lesson: null, seconds: 30, day: dayShift(T, -5) }])).s === 400);
+  check('IN3-T558: a huge batch is refused', (await beat(Array.from({ length: 21 }, () => ({ course: 'fde', lesson: null, seconds: 1, day: T })))).s === 400);
+  check('IN3-T558: the funnel counts started, halfway and completed', JSON.stringify(funnel([0, 10, 50, 99, 100])) === '{"people":5,"started":4,"halfway":3,"completed":1}');
+  check('IN3-T558: CSV cells are quoted and formulas made safe', toCsv([['a,b', '=SUM(A1)', 'say "hi"', 3]]) === '"a,b","\'=SUM(A1)","say ""hi""","3"\r\n');
+  await boss.call('PATCH', `/api/admin/users/${insId}/manager`, { managerId: null }); // leave Lea's team as the later checks expect
+
   const certLog = ((await boss.call('GET', '/api/admin/activity')).j?.activity ?? []).map((a: { text: string }) => a.text).join(' | ');
   check('IN3-T557: the log records earn, revoke and reinstate', [`earned the certificate for Expense policy (${cid})`, `revoked the certificate ${cid}`, `reinstated the certificate ${cid}`].every((t) => certLog.includes(t)), certLog);
   // ---- profile ----

@@ -31,6 +31,7 @@ type Link = { to: string; label: string; icon: IconName; title: string; on: bool
 // What changes is the role: a learner sees Home and courses, a manager adds the team, an admin adds the admin pages.
 function linksFor(role: Role, active: string, sub?: string): { home: Link[]; manage: Link[] } {
   const home: Link[] = [{ to: '#/', label: 'Home', icon: 'home', title: role === 'admin' ? 'Admin dashboard' : role === 'manager' ? 'Team dashboard' : 'Home: your courses', on: active === '' }];
+  home.push({ to: '#/insights', label: 'Insights', icon: 'chart', title: role === 'learner' ? 'Your time, streak and quiz results' : role === 'manager' ? 'Your insights and your team' : 'Your insights and the whole organisation', on: active === 'insights' });
   if (role !== 'learner') home.push({ to: '#/courses', label: 'My learning', icon: 'book', title: 'Your own courses and progress', on: active === 'courses' && !sub });
   const manage: Link[] = [];
   if (role === 'admin') manage.push({ to: '#/team', label: 'Teams', icon: 'users', title: 'Every team: attention list and progress by course', on: active === 'team' });

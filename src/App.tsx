@@ -14,6 +14,8 @@ import { ActivityPage } from './pages/Activity';
 import { CatalogPage, CoursePage, ProfilePage } from './pages/Courses';
 import { CourseBuilderPage } from './pages/CourseBuilder';
 import { CertificatesAdminPage, VerifyPage } from './pages/Certificates';
+import { InsightsPage } from './pages/Insights';
+import { startHeartbeat } from './lib/heartbeat';
 import { AdminHome, TeamPage } from './pages/Dashboards';
 import { NotificationBell } from './components/Notifications';
 import { isFdeRoute } from './lib/fde';
@@ -74,6 +76,8 @@ export function App() {
 
   useEffect(() => { document.documentElement.dataset.theme = p.theme; }, [p.theme]);
   useEffect(() => { void initAuth(); startAcademyWatch(); }, []);
+  // Time on lessons is counted only for signed-in people (see lib/heartbeat).
+  useEffect(() => { if (auth.status === 'user') startHeartbeat(); }, [auth.status]);
   useEffect(() => setOpen(false), [now.join('/')]);
   useEffect(() => {
     if (auth.status !== 'user') setLoaded(false);
@@ -142,6 +146,7 @@ export function App() {
   else if (a === 'courses' && b) page = <CoursePage key={b} slug={b} part={c} sub={route[3]} />;
   else if (a === 'courses') page = <CatalogPage />;
   else if (a === 'profile') page = <ProfilePage />;
+  else if (a === 'insights') page = <InsightsPage key={b ?? ''} tab={b} />;
   else if (a === 'certificates') page = <CertificatesAdminPage />;
   else if (a === 'build') page = <CourseBuilderPage key={b ?? ''} slug={b} />;
   else page = <PageHead title="Page not found"><a href={href()}>Back to Home</a></PageHead>;

@@ -23,6 +23,7 @@ const { validateCourseInput } = await import('../shared/courses.js');
 type ProgressData = import('../shared/progress.js').ProgressData;
 type Role = import('../server/store.js').Role;
 type Course = import('../shared/courses.js').Course;
+type LearnEvent = import('../shared/insights.js').LearnEvent;
 
 // The FDE content is written for the Vite bundle (import.meta.glob), so load each module file directly.
 const mods = (await Promise.all([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => import(`../src/content/modules/m${n}.ts`))))
@@ -196,6 +197,28 @@ for (const [i, p] of PEOPLE.entries()) {
   if (p.active === null) continue; // never signed in: no progress record at all
   await store.saveProgress(id, d, NOW - p.active * DAY - (i % 5) * 3_600_000);
 }
+
+// Time spent on lessons for the insights pages: a few sessions on most of the 14 days up to each person's last
+// active day. Fixed ids, so running the seed again adds nothing twice.
+const localDay = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const events: LearnEvent[] = [];
+for (const [i, p] of PEOPLE.entries()) {
+  if (p.active === null || p.disabled) continue;
+  const id = ids.get(p.key)!;
+  const where: [string, string][] = [
+    ...(p.fde ? [['fde', lessons[Math.floor(p.fde * (lessons.length - 1))]!.l.id] as [string, string]] : []),
+    ...(onboarding && p.onboarding ? [[onboarding.id, onboarding.body!.lessons[0]!.id] as [string, string]] : []),
+    ...(security && p.security ? [[security.id, security.body!.lessons[0]!.id] as [string, string]] : []),
+  ];
+  for (let d = p.active; d < p.active + 14; d++) {
+    if ((i + d) % 4 === 3) continue; // not every day
+    const [course, lesson] = where[(i + d) % Math.max(1, where.length)] ?? [];
+    if (!course) continue;
+    const at = NOW - d * DAY - 2 * 3_600_000;
+    for (let s = 0; s < 2 + ((i + d) % 5) * 2; s++) events.push({ id: `demo-ev-${p.key}-${d}-${s}`, userId: id, course, lesson: lesson ?? null, seconds: 60 + ((i * 7 + d * 13 + s) % 3) * 30, day: localDay(at), at: at + s * 60_000 });
+  }
+}
+await store.addEvents(events);
 
 // Pending invites, a little history in the activity log and a few notifications for the managers.
 const dana = ids.get('dana.mehta')!;

@@ -11,7 +11,7 @@ import { Icon, type IconName } from '../ui/icons';
 import { greeting } from './Courses';
 
 /* ---------------- small building blocks ---------------- */
-function Kpi({ label, value, sub, tone, icon, i = 0 }: { label: string; value: ReactNode; sub?: ReactNode; tone?: 'warn' | 'ok'; icon: IconName; i?: number }) {
+export function Kpi({ label, value, sub, tone, icon, i = 0 }: { label: string; value: ReactNode; sub?: ReactNode; tone?: 'warn' | 'ok'; icon: IconName; i?: number }) {
   return (
     <div className={`kpi${tone ? ' ' + tone : ''}`} style={{ ['--i' as string]: i }}>
       <span className="kpi-ic" aria-hidden="true"><Icon name={icon} size={16} /></span>
@@ -22,7 +22,7 @@ function Kpi({ label, value, sub, tone, icon, i = 0 }: { label: string; value: R
   );
 }
 
-function Panel({ title, action, children, className = '' }: { title: string; action?: ReactNode; children: ReactNode; className?: string }) {
+export function Panel({ title, action, children, className = '' }: { title: string; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={`panel ${className}`}>
       <header className="panel-head"><h2>{title}</h2>{action}</header>
@@ -31,7 +31,7 @@ function Panel({ title, action, children, className = '' }: { title: string; act
   );
 }
 
-function Avatar({ name }: { name: string }) {
+export function Avatar({ name }: { name: string }) {
   return <span className="pavatar" aria-hidden="true">{initials(name)}</span>;
 }
 

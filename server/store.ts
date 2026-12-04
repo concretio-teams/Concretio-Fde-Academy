@@ -3,6 +3,7 @@ import path from 'node:path';
 import { sanitize, type ProgressData } from '../shared/progress.js';
 import type { Course } from '../shared/courses.js';
 import type { CertificateRecord } from '../shared/certificates.js';
+import type { LearnEvent } from '../shared/insights.js';
 import { seedCourses } from './seed.js';
 
 export const ROLES = ['admin', 'manager', 'learner'] as const;
@@ -59,6 +60,10 @@ export interface Store {
   getCertificate(id: string): Promise<CertificateRecord | null>;
   listCertificates(filter?: { userId?: string }): Promise<CertificateRecord[]>;
   setCertificateRevoked(id: string, revokedAt: number | null, revokedBy: string | null): Promise<void>;
+  /** Learning events (time spent on lessons). */
+  addEvents(list: LearnEvent[]): Promise<void>;
+  /** Events of these people (all people when userIds is omitted). */
+  listEvents(filter?: { userIds?: string[] }): Promise<LearnEvent[]>;
 }
 
 /* ---------------- Postgres (production: Neon, Vercel Postgres, Render Postgres, any DATABASE_URL) ---------------- */
@@ -142,7 +147,18 @@ async function createPgStore(url: string): Promise<Store> {
       revoked_at BIGINT,
       revoked_by TEXT REFERENCES academy_users(id) ON DELETE SET NULL,
       UNIQUE (user_id, course_id)
-    );`);
+    );
+    CREATE TABLE IF NOT EXISTS academy_events (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES academy_users(id) ON DELETE CASCADE,
+      course TEXT NOT NULL,
+      lesson TEXT,
+      seconds INTEGER NOT NULL,
+      day TEXT NOT NULL,
+      at BIGINT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS academy_events_user_at ON academy_events (user_id, at);`);
+  const event = (r: any): LearnEvent => ({ id: r.id, userId: r.user_id, course: r.course, lesson: r.lesson ?? null, seconds: Number(r.seconds), day: r.day, at: Number(r.at) });
   const cert = (r: any): CertificateRecord => ({
     id: r.id, userId: r.user_id, courseId: r.course_id, name: r.name, courseTitle: r.course_title, issuedAt: Number(r.issued_at),
     revokedAt: r.revoked_at == null ? null : Number(r.revoked_at), revokedBy: r.revoked_by ?? null,
@@ -221,6 +237,18 @@ async function createPgStore(url: string): Promise<Store> {
       return r.rows.map(cert);
     },
     async setCertificateRevoked(id, revokedAt, revokedBy) { await pool.query('UPDATE academy_certificates SET revoked_at = $2, revoked_by = $3 WHERE id = $1', [id, revokedAt, revokedBy]); },
+    async addEvents(list) {
+      if (!list.length) return;
+      const vals: unknown[] = [];
+      const rows = list.map((e, i) => { vals.push(e.id, e.userId, e.course, e.lesson, e.seconds, e.day, e.at); const b = i * 7; return `($${b + 1},$${b + 2},$${b + 3},$${b + 4},$${b + 5},$${b + 6},$${b + 7})`; });
+      await pool.query(`INSERT INTO academy_events (id, user_id, course, lesson, seconds, day, at) VALUES ${rows.join(',')} ON CONFLICT (id) DO NOTHING`, vals);
+    },
+    async listEvents(filter) {
+      const r = filter?.userIds
+        ? await pool.query('SELECT * FROM academy_events WHERE user_id = ANY($1) ORDER BY at', [filter.userIds])
+        : await pool.query('SELECT * FROM academy_events ORDER BY at');
+      return r.rows.map(event);
+    },
     async getProgress(userId) {
       const r = await pool.query('SELECT data, updated_at FROM academy_progress WHERE user_id = $1', [userId]);
       return r.rows[0] ? { data: sanitize(r.rows[0].data), updatedAt: Number(r.rows[0].updated_at) } : null;
@@ -243,11 +271,12 @@ async function createPgStore(url: string): Promise<Store> {
 
 /* ---------------- JSON file (local development only; disks on Render free and Vercel are ephemeral) ---------------- */
 async function createFileStore(file: string): Promise<Store> {
-  interface Db { users: UserRecord[]; progress: Record<string, ProgressRecord>; notifications: NotificationRecord[]; invites: InviteRecord[]; activity: ActivityRecord[]; courses: Course[]; certificates: CertificateRecord[] }
-  let db: Db = { users: [], progress: {}, notifications: [], invites: [], activity: [], courses: [], certificates: [] };
+  interface Db { users: UserRecord[]; progress: Record<string, ProgressRecord>; notifications: NotificationRecord[]; invites: InviteRecord[]; activity: ActivityRecord[]; courses: Course[]; certificates: CertificateRecord[]; events: LearnEvent[] }
+  let db: Db = { users: [], progress: {}, notifications: [], invites: [], activity: [], courses: [], certificates: [], events: [] };
   try { db = JSON.parse(await fs.readFile(file, 'utf8')); } catch { /* new file */ }
   if (!Array.isArray(db.courses)) db.courses = [];
   if (!Array.isArray(db.certificates)) db.certificates = [];
+  if (!Array.isArray(db.events)) db.events = [];
   if (!Array.isArray(db.notifications)) db.notifications = [];
   if (!Array.isArray(db.invites)) db.invites = [];
   if (!Array.isArray(db.activity)) db.activity = [];
@@ -298,6 +327,8 @@ async function createFileStore(file: string): Promise<Store> {
     async getCertificate(id) { const c = db.certificates.find((x) => x.id === id); return c ? { ...c } : null; },
     async listCertificates(filter) { return db.certificates.filter((c) => !filter?.userId || c.userId === filter.userId).sort((a, b) => b.issuedAt - a.issuedAt).map((c) => ({ ...c })); },
     async setCertificateRevoked(id, revokedAt, revokedBy) { const c = db.certificates.find((x) => x.id === id); if (c) { c.revokedAt = revokedAt; c.revokedBy = revokedBy; await persist(); } },
+    async addEvents(list) { const have = new Set(db.events.map((e) => e.id)); db.events.push(...list.filter((e) => !have.has(e.id)).map((e) => ({ ...e }))); await persist(); },
+    async listEvents(filter) { const ids = filter?.userIds ? new Set(filter.userIds) : null; return db.events.filter((e) => !ids || ids.has(e.userId)).sort((a, b) => a.at - b.at).map((e) => ({ ...e })); },
     async getProgress(userId) { const p = db.progress[userId]; return p ? { data: sanitize(p.data), updatedAt: p.updatedAt } : null; },
     async saveProgress(userId, data, at) { const now = at ?? Date.now(); db.progress[userId] = { data, updatedAt: now }; await persist(); return now; },
     async listAll() { return db.users.map((user) => { const p = db.progress[user.id]; return { user, progress: p ? { data: sanitize(p.data), updatedAt: p.updatedAt } : null }; }); },
