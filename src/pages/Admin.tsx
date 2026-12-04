@@ -157,7 +157,7 @@ export function AdminPage() {
       <PageHead kicker={team ? 'Manager' : 'Admin'} title={title}>{team
         ? 'Your direct reports only. Search and filter them, see where each one is at a glance, and click a row for the full detail.'
         : 'Search and filter learners, see where each one is at a glance, and click a row for the full detail.'}</PageHead>
-      {team && table.length === 0 && <div className="admempty">No one reports to you yet. An admin sets each person's manager on the Users and roles page.</div>}
+      {team && table.length === 0 && <div className="admempty">No one reports to you yet. An admin sets who reports to you on the Teams tab of Members and roles.</div>}
 
       <div className="admtiles">
         <div className="admtile"><span>{shown.length !== table.length ? 'Showing' : 'Learners'}</span><b>{shown.length}{shown.length !== table.length && <small> of {table.length}</small>}</b></div>

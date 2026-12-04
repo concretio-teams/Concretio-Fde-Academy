@@ -9,6 +9,7 @@ import { useProgress } from './lib/store';
 import { KnowledgePage, LessonPage, PathPage } from './pages/Learn';
 import { AdminPage } from './pages/Admin';
 import { UsersPage } from './pages/Users';
+import { NotificationBell } from './components/Notifications';
 import { JourneyPage } from './pages/Journey';
 import { AuthScreen } from './pages/AuthScreen';
 import { Onboarding } from './pages/Onboarding';
@@ -120,11 +121,12 @@ export function App() {
         <a href="#/" className="mobilebrand" aria-label="Concretio FDE Academy, home"><img src={LOGO_FULL} alt="Concretio" height={22} /><span>FDE Academy</span></a>
         <button className="iconbtn" onClick={() => setSearchOpen(true)} aria-label="Search"><Icon name="search" size={20} /></button>
         <button className="iconbtn" data-tree-target onClick={() => openTree('view')} aria-label="My growth tree"><MiniTree pct={overall(p).pct} size={24} /></button>
+        <NotificationBell />
         <a className="btn sm primary" href="#/login">{auth.status === 'user' ? 'Account' : 'Sign in'}</a>
       </div>
       <Sidebar active={active} open={open} collapsed={collapsed} onToggleCollapsed={toggleCollapsed} onHelp={openHelp} />
       {open && <div className="scrim" onClick={() => setOpen(false)} />}
-      <main className="main">{page}</main>
+      <main className="main"><NotificationBell className="notif-desk" />{page}</main>
       <SearchPalette />
       <TreeOverlay />
       {help && <ShortcutsHelp onClose={() => setHelp(false)} />}

@@ -27,7 +27,7 @@ Every account has one role. The server checks it on every admin request, reading
 |---|---|
 | Learner | Take courses, see own progress. Every new account starts here |
 | Manager | Everything a learner can, plus **My team** (`#/admin`): progress of their direct reports only |
-| Admin | Everything, plus the full cohort and **Users and roles** (`#/users`) to set roles and managers |
+| Admin | Everything, plus the full cohort and **Members and roles** (`#/users`) to set roles and teams |
 
 People in `ADMIN_EMAILS` are always admins. An admin cannot remove their own admin role.
 
@@ -50,7 +50,7 @@ Without `DATABASE_URL` the API stores accounts in `.data/db.json`. That is for l
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | for sign in | From a Google Cloud OAuth client of type Web application. See "Google sign in" below. |
 | `APP_URL` | for sign in | Public address, for example `https://concretio-fde-academy.fly.dev`. Locally `http://localhost:5173`. |
 | `ALLOWED_EMAIL_DOMAINS` | recommended | Comma separated, for example `concret.io`. Empty allows any Google account. |
-| `ADMIN_EMAILS` | no | Comma separated emails that are always **admins** and cannot be demoted, so nobody gets locked out. Other admins and managers are set on the **Users and roles** page (`#/users`). Empty means no pinned admins. |
+| `ADMIN_EMAILS` | no | Comma separated emails that are always **admins** and cannot be demoted, so nobody gets locked out. Other admins and managers are set on the **Members and roles** page (`#/users`). Empty means no pinned admins. |
 | `PGSSL` | no | `disable` if your Postgres has no TLS |
 
 See `.env.example`.

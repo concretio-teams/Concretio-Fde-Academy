@@ -182,6 +182,26 @@ try {
   check('a learner still cannot read the cohort', (await pw.call('GET', '/api/admin/cohort')).s === 403);
   check('admin still sees everyone', (await boss.call('GET', '/api/admin/cohort')).j?.learners?.length === 4);
   check('the manager link can be removed', (await boss.call('PATCH', `/api/admin/users/${patId}/manager`, { managerId: null })).s === 200 && (await lea.call('GET', '/api/admin/cohort')).j?.learners?.length === 0);
+  // ---- notifications ----
+  check('notifications need login', (await new Client().call('GET', '/api/notifications')).s === 401);
+  const ln = (await lea.call('GET', '/api/notifications')).j;
+  const texts = (ln?.notifications ?? []).map((x: { text: string }) => x.text).join(' | ');
+  check('a role change notifies the person', texts.includes('changed your role to Manager'), texts);
+  check('a new report notifies the manager', texts.includes('Pat Password now reports to you') && texts.includes('no longer reports to you'), texts);
+  check('unread count is right', ln?.unread === ln?.notifications?.length && ln?.unread >= 3, JSON.stringify(ln?.unread));
+  check('notifications never carry another user id', !JSON.stringify(ln).includes('userId'));
+  check('pat hears who they report to', (await pw.call('GET', '/api/notifications')).j?.notifications?.some((x: { text: string }) => x.text.includes('You now report to Lea Learner')));
+  const firstId = ln.notifications[0].id as string;
+  check('bad read request is refused', (await lea.call('POST', '/api/notifications/read', { ids: 'x' })).s === 400);
+  check('someone else cannot mark my notification read', (await pw.call('POST', '/api/notifications/read', { ids: [firstId] })).s === 200 && (await lea.call('GET', '/api/notifications')).j?.unread === ln.unread);
+  await lea.call('POST', '/api/notifications/read', { ids: [firstId] });
+  check('one notification can be marked read', (await lea.call('GET', '/api/notifications')).j?.unread === ln.unread - 1);
+  await lea.call('POST', '/api/notifications/read', {});
+  check('mark all read', (await lea.call('GET', '/api/notifications')).j?.unread === 0);
+  await new Client().call('POST', '/api/auth/signup', { email: 'newbie@concret.io', password: 'longenough1', name: 'New Bie' });
+  check('admins hear when a new member joins', (await boss.call('GET', '/api/notifications')).j?.notifications?.some((x: { text: string; link: string }) => x.text.includes('New Bie') && x.link === '#/users'));
+  check('a learner does not get admin notices', !(await pw.call('GET', '/api/notifications')).j?.notifications?.some((x: { text: string }) => x.text.includes('New Bie')));
+
   check('role writes need JSON', (await fetch(base + `/api/admin/users/${leaId}/role`, { method: 'PATCH', headers: { 'Content-Type': 'text/plain', Cookie: boss.cookie }, body: 'role=admin' })).status === 415);
 
   // ---- stale progress in a browser must not leak into another account ----

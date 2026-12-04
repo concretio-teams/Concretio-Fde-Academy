@@ -76,6 +76,24 @@ async function requireUser(req: AuthedRequest, res: Response, next: NextFunction
   }
 }
 
+/* ---- notifications: short in-app messages, never emailed ---- */
+type Note = { userId: string; text: string; link?: string | null };
+async function notify(list: Note[]) {
+  if (!list.length) return;
+  const at = Date.now();
+  await (await getStore()).addNotifications(list.map((n) => ({ id: randomUUID(), userId: n.userId, text: n.text.slice(0, 300), link: n.link ?? null, at, read: false })));
+}
+async function notifyAdmins(text: string, link: string, exceptId?: string) {
+  const rows = await (await getStore()).listAll();
+  await notify(rows.filter((r) => roleOf(r.user) === 'admin' && r.user.id !== exceptId).map((r) => ({ userId: r.user.id, text, link })));
+}
+const ROLE_NAME: Record<Role, string> = { admin: 'Admin', manager: 'Manager', learner: 'Learner' };
+const ROLE_GAIN: Record<Role, string> = {
+  admin: 'You can now manage members, roles and teams.',
+  manager: 'You now have a My team page with the progress of your direct reports.',
+  learner: 'Admin and team pages are no longer shown to you.',
+};
+
 // Role check. Runs after requireUser. The role is read from the database on every request, never from the
 // session token or the browser, so a role change takes effect on the next request.
 function requireRole(...allowed: Role[]) {
@@ -141,6 +159,7 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
     if (await store.findByEmail(email)) return res.status(409).json({ error: exists });
     const user: UserRecord = { id: randomUUID(), email, name, passwordHash: await bcrypt.hash(password, 10), googleSub: null, createdAt: Date.now() };
     try { await store.createUser(user); } catch { return res.status(409).json({ error: exists }); }
+    await notifyAdmins(`New member joined: ${user.name} (${user.email})`, '#/users', user.id);
     setSession(res, user.id);
     res.status(201).json({ user: publicUser(user) });
   }));
@@ -186,6 +205,7 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
     if (!user) {
       user = { id: randomUUID(), email: id.email, name: id.name.slice(0, 80), passwordHash: null, googleSub: id.sub, createdAt: Date.now() };
       await store.createUser(user);
+      await notifyAdmins(`New member joined: ${user.name} (${user.email})`, '#/users', user.id);
     } else {
       // Same email, same account: someone who signed up with a password can also use Google, and keeps their progress.
       // Their password keeps working. Once linked, the account only accepts that one Google identity.
@@ -236,7 +256,7 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
   // People and roles. Admins only.
   app.get('/api/admin/users', requireUser, requireRole('admin'), wrap(async (_req, res) => {
     const rows = await (await getStore()).listAll();
-    res.json({ users: rows.map(({ user: u }) => ({ id: u.id, name: u.name, email: u.email, joined: u.createdAt, role: roleOf(u), managerId: u.managerId ?? null, pinned: pinnedAdmin(u) })) });
+    res.json({ users: rows.map(({ user: u, progress }) => ({ id: u.id, name: u.name, email: u.email, joined: u.createdAt, lastActive: progress?.updatedAt ?? 0, role: roleOf(u), managerId: u.managerId ?? null, pinned: pinnedAdmin(u) })) });
   }));
 
   app.patch('/api/admin/users/:id/role', requireUser, requireRole('admin'), wrap(async (req, res) => {
@@ -247,7 +267,10 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
     if (!target) return res.status(404).json({ error: 'User not found' });
     if (pinnedAdmin(target) && role !== 'admin') return res.status(409).json({ error: 'This person is an admin through ADMIN_EMAILS. Remove them there to change their role.' });
     if (target.id === req.me!.id && role !== 'admin') return res.status(409).json({ error: 'You cannot remove your own admin role. Ask another admin.' });
-    await store.setRole(target.id, role);
+    if (roleOf(target) !== role) {
+      await store.setRole(target.id, role);
+      await notify([{ userId: target.id, text: `${req.me!.name} changed your role to ${ROLE_NAME[role]}. ${ROLE_GAIN[role]}`, link: role === 'learner' ? '#/' : '#/admin' }]);
+    }
     res.json({ user: publicUser({ ...target, role }) });
   }));
 
@@ -263,7 +286,18 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
       if (!mgr) return res.status(404).json({ error: 'Manager not found' });
       if (roleOf(mgr) === 'learner') return res.status(400).json({ error: 'Make this person a manager first' });
     }
-    await store.setManager(target.id, raw);
+    const before = target.managerId ?? null;
+    if (before !== raw) {
+      await store.setManager(target.id, raw);
+      const notes: Note[] = [];
+      if (raw) {
+        const mgr = await store.findById(raw);
+        notes.push({ userId: target.id, text: `You now report to ${mgr?.name ?? 'a new manager'}.`, link: '#/' });
+        notes.push({ userId: raw, text: `${target.name} now reports to you.`, link: '#/admin' });
+      } else notes.push({ userId: target.id, text: 'You no longer have a manager set.', link: '#/' });
+      if (before) notes.push({ userId: before, text: `${target.name} no longer reports to you.`, link: '#/admin' });
+      await notify(notes);
+    }
     res.json({ user: publicUser({ ...target, managerId: raw }) });
   }));
 
@@ -284,6 +318,19 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
       }];
     });
     res.json({ learners });
+  }));
+
+  // Everyone's own notifications. Nobody can read or mark another person's.
+  app.get('/api/notifications', requireUser, wrap(async (req, res) => {
+    const list = await (await getStore()).listNotifications(req.userId!, 50);
+    res.json({ unread: list.filter((n) => !n.read).length, notifications: list.map(({ userId: _u, ...n }) => n) });
+  }));
+
+  app.post('/api/notifications/read', requireUser, wrap(async (req, res) => {
+    const ids = req.body?.ids;
+    if (ids !== undefined && (!Array.isArray(ids) || ids.length > 100 || !ids.every((x) => typeof x === 'string'))) return res.status(400).json({ error: 'ids must be a list of notification ids' });
+    await (await getStore()).markRead(req.userId!, ids ?? null);
+    res.json({ ok: true });
   }));
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));

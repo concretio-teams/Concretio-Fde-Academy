@@ -101,8 +101,8 @@ function SidebarView({ active, open, collapsed, onToggleCollapsed, onHelp }: Pro
             <a href="#/admin" className={active === 'admin' ? 'active' : ''} title="Cohort progress" aria-current={active === 'admin' ? 'page' : undefined}>
               <Icon name="chart" /><span className="lbl">Cohort</span>
             </a>
-            <a href="#/users" className={active === 'users' ? 'active' : ''} title="People and roles" aria-current={active === 'users' ? 'page' : undefined}>
-              <Icon name="grid" /><span className="lbl">Users and roles</span>
+            <a href="#/users" className={active === 'users' ? 'active' : ''} title="Members, roles and teams" aria-current={active === 'users' ? 'page' : undefined}>
+              <Icon name="users" /><span className="lbl">Members and roles</span>
             </a>
           </div>
         )}
