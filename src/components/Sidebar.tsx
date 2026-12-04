@@ -137,14 +137,17 @@ function SidebarView({ active, open, collapsed, onToggleCollapsed, onHelp }: Pro
             <span className="lbl"><b>Sign in</b><small>{auth.status === 'unavailable' ? 'Server offline, saving locally' : 'Save progress to your account'}</small></span>
           </a>
         )}
-        <div className="footbtns">
-          <button className="iconbtn" onClick={() => actions.setTheme(dark ? 'light' : 'dark')} title={dark ? 'Switch to light theme' : 'Switch to dark theme'} aria-label="Toggle theme">
-            <Icon name={dark ? 'sun' : 'moon'} />
-          </button>
-          <button className="iconbtn" onClick={onHelp} title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">
-            <Icon name="keyboard" />
-          </button>
-        </div>
+        {/* Signed-in people get the theme and shortcuts in the profile menu; guests have no menu, so they keep these. */}
+        {!(auth.status === 'user' && auth.user) && (
+          <div className="footbtns">
+            <button className="iconbtn" onClick={() => actions.setTheme(dark ? 'light' : 'dark')} title={dark ? 'Switch to light theme' : 'Switch to dark theme'} aria-label="Toggle theme">
+              <Icon name={dark ? 'sun' : 'moon'} />
+            </button>
+            <button className="iconbtn" onClick={onHelp} title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">
+              <Icon name="keyboard" />
+            </button>
+          </div>
+        )}
       </div>
     </aside>
   );
