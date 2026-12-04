@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import jwt from 'jsonwebtoken';
-import { randomInt, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { myInsights, plausibleDay, timeByPerson, utcDay, validateEvents } from '../shared/insights.js';
 import { CREDENTIAL_ALPHABET, CREDENTIAL_ID, completion, normalizeCredential, toPublic, type CertificateRecord } from '../shared/certificates.js';
 import { DAY1_ASSIGNMENT, earnedMilestones, levelPct, reachedLevel } from '../shared/milestones.js';
@@ -9,6 +9,7 @@ import { keepServerQuizzes, mergeProgress, sanitize, type ProgressData } from '.
 import { COURSE_STATUSES, FDE_COURSE, forLearner, publishProblem, slugify, validateCourseInput, type Course, type CourseStatus } from '../shared/courses.js';
 import { finalTitle, gradeFinal, nextFinal } from '../shared/fdeFinal.js';
 import { final as fdeFinal } from '../src/content/final.js';
+import { defaultMailer, emailConfigured, layout, type Mailer } from './email.js';
 import { googleConfigured, newPkce, randomToken, realGoogle, type GoogleClient } from './google.js';
 import { getStore, isRole, type Role, type UserRecord } from './store.js';
 
@@ -36,6 +37,18 @@ const roleOf = (u: UserRecord): Role => (envAdminPending(u) ? 'admin' : u.role ?
 const publicUser = (u: UserRecord) => ({ id: u.id, email: u.email, name: u.name, role: roleOf(u), managerId: u.managerId ?? null, admin: roleOf(u) === 'admin' });
 const DAY_MS = 86_400_000;
 
+/* ---- account security ---- */
+/** Wrong passwords in a row before a learner or manager account is locked, and for how long. */
+export const LOCK_AFTER = 5;
+export const LOCK_MS = 4 * 60 * 60_000;
+/** How long a reset link works: one the person asked for, and one an admin sent. */
+export const RESET_MS = 60 * 60_000;
+export const ADMIN_RESET_MS = 24 * 60 * 60_000;
+// Admins are not locked: they are the ones who unlock others, and their sign in keeps the per-address rate limit.
+const lockable = (u: UserRecord) => roleOf(u) !== 'admin';
+const hoursLeft = (until: number) => Math.max(1, Math.ceil((until - Date.now()) / 3_600_000));
+const lockedMsg = (until: number) => `This account is locked for about ${hoursLeft(until)} more hour${hoursLeft(until) === 1 ? '' : 's'} after ${LOCK_AFTER} wrong passwords. Reset your password by email to unlock it now, or ask an admin.`;
+
 /** Stores the admin role an ADMIN_EMAILS account has, once. Safe to call on every request. */
 async function claimEnvAdmin(u: UserRecord) {
   if (!envAdminPending(u)) return;
@@ -53,6 +66,10 @@ const baseUrl = (req: Request) =>
 
 /* ---- tiny in-memory rate limiter (per instance; fine for a small internal app) ---- */
 const hits = new Map<string, { n: number; reset: number }>();
+/** For the API checks only: forget every count, so one check's tries do not block the next. */
+export const clearRateLimits = () => hits.clear();
+/** After a reset or an unlock, earlier wrong passwords for this email no longer slow down signing in. */
+const clearLoginLimits = (email: string) => { for (const k of hits.keys()) if (k.startsWith('login:') && k.endsWith(`:${email}`)) hits.delete(k); };
 function limited(key: string, max: number, windowMs: number): boolean {
   const now = Date.now();
   const h = hits.get(key);
@@ -71,8 +88,13 @@ function readCookie(req: Request, name: string): string | undefined {
   return undefined;
 }
 
-function setSession(res: Response, userId: string) {
-  const token = jwt.sign({ sub: userId }, secret(), { expiresIn: MAX_AGE_S });
+// Every session carries a stamp of the password it was made with. Changing the password changes the stamp, so every
+// other session (a stolen one too) stops working. Sessions made before stamps existed have none and stay valid
+// until they expire.
+const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
+const pwStamp = (u: UserRecord) => sha256(`pw:${u.passwordHash ?? ''}`).slice(0, 16);
+function setSession(res: Response, user: UserRecord) {
+  const token = jwt.sign({ sub: user.id, pw: pwStamp(user) }, secret(), { expiresIn: MAX_AGE_S });
   res.cookie(COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: isProd(), maxAge: MAX_AGE_S * 1000, path: '/' });
 }
 
@@ -83,12 +105,13 @@ async function requireUser(req: AuthedRequest, res: Response, next: NextFunction
   try {
     const token = readCookie(req, COOKIE);
     if (!token) return res.status(401).json({ error: 'Not signed in' });
-    const payload = jwt.verify(token, secret()) as { sub?: string };
+    const payload = jwt.verify(token, secret()) as { sub?: string; pw?: string };
     if (!payload.sub) return res.status(401).json({ error: 'Not signed in' });
     // A disabled account is shut out at once, even with a valid session cookie.
     const me = await (await getStore()).findById(payload.sub);
     if (!me) return res.status(401).json({ error: 'Account not found' });
     if (me.disabled) return res.status(403).json({ error: DISABLED });
+    if (payload.pw !== undefined && payload.pw !== pwStamp(me)) return res.status(401).json({ error: 'Your password was changed. Sign in again.' });
     await claimEnvAdmin(me);
     req.userId = payload.sub; req.me = me;
     next();
@@ -175,8 +198,35 @@ const wrap = (fn: (req: AuthedRequest, res: Response) => Promise<unknown>) => (r
   fn(req, res).catch(next);
 };
 
-export function createApp(opts: { google?: GoogleClient } = {}) {
+export function createApp(opts: { google?: GoogleClient; mailer?: Mailer } = {}) {
   const google = opts.google ?? realGoogle;
+  const mailer = opts.mailer ?? defaultMailer();
+  // Sent in the background: a slow or failing mail service never changes or delays an answer.
+  const mail = (to: string, subject: string, body: Parameters<typeof layout>[0]) => {
+    const { text, html } = layout(body);
+    void mailer.send({ to, subject, text, html }).catch((e) => console.error('[email] not sent:', e instanceof Error ? e.message : e));
+  };
+  // Links in emails use APP_URL. In production it must be set: building them from request headers would let a
+  // forged Host header send someone a link to another site.
+  const linkBase = (req: Request) => (process.env.APP_URL ? process.env.APP_URL.replace(/\/$/, '') : isProd() ? null : baseUrl(req));
+  /** Emails a one-time reset link. by is the admin who sent it, or null when the person asked for it. */
+  async function sendReset(req: Request, u: UserRecord, by: UserRecord | null): Promise<boolean> {
+    const base = linkBase(req);
+    if (!base) { console.error('[email] APP_URL is not set, so no reset link was sent'); return false; }
+    const token = randomBytes(32).toString('base64url');
+    const now = Date.now();
+    await (await getStore()).addResetToken({ hash: sha256(token), userId: u.id, expiresAt: now + (by ? ADMIN_RESET_MS : RESET_MS), usedAt: null, createdAt: now, createdBy: by?.id ?? null });
+    mail(u.email, 'Reset your Concretio Academy password', {
+      heading: 'Set a new password',
+      lines: [
+        by ? `${by.name}, an admin of Concretio Academy, sent you this link to set a new password.` : 'Someone asked to reset the password of your Concretio Academy account. If that was you, use the button below.',
+        `The link works once and expires in ${by ? '24 hours' : '1 hour'}. Setting a new password also unlocks your account and signs out your other sessions.`,
+        by ? 'If you did not expect this, tell your admin.' : 'If you did not ask for this, ignore this email. Your password stays the same.',
+      ],
+      button: { label: 'Set a new password', url: `${base}/#/reset/${token}` },
+    });
+    return true;
+  }
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -215,7 +265,7 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
     const inv = await applyInvite(user);
     try { await store.createUser(user); } catch { return res.status(409).json({ error: exists }); }
     await afterJoin(user, inv);
-    setSession(res, user.id);
+    setSession(res, user);
     res.status(201).json({ user: publicUser(user) });
   }));
 
@@ -223,12 +273,76 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
     const email = String(req.body?.email ?? '').trim().toLowerCase();
     const password = String(req.body?.password ?? '');
     if (limited(`login:${req.ip}:${email}`, 8, 15 * 60_000)) return res.status(429).json({ error: 'Too many attempts. Try again later.' });
-    const user = await (await getStore()).findByEmail(email);
+    const store = await getStore();
+    const user = await store.findByEmail(email);
+    // A locked account refuses every password, the right one too, until the lock ends or a reset clears it.
+    if (user && user.lockedUntil && lockable(user)) {
+      if (user.lockedUntil > Date.now()) return res.status(423).json({ error: lockedMsg(user.lockedUntil), locked: true });
+      await store.clearLoginFailures(user.id); // the lock has ended: counting starts again
+      user.failedLogins = 0; user.lockedUntil = null;
+    }
     const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
-    if (!user || !user.passwordHash || !ok) return res.status(401).json({ error: 'Wrong email or password. If you signed up with Google, use Continue with Google.' });
+    if (!user || !user.passwordHash || !ok) {
+      if (user?.passwordHash && lockable(user)) {
+        const r = await store.recordFailedLogin(user.id, LOCK_AFTER, Date.now() + LOCK_MS);
+        if (r.failed >= LOCK_AFTER && r.lockedUntil) {
+          if (r.failed === LOCK_AFTER) {
+            await logActivity(null, `${user.name} (${user.email}) was locked out for 4 hours after ${LOCK_AFTER} wrong passwords`);
+            await notifyAdmins(`${user.name} is locked out after ${LOCK_AFTER} wrong passwords. You can unlock the account or send a reset link from Members.`, '#/users');
+            await notify([{ userId: user.id, text: `Your account was locked for 4 hours after ${LOCK_AFTER} wrong passwords. Reset your password to unlock it now.`, link: '#/profile' }]);
+            mail(user.email, 'Your Concretio Academy account is locked', {
+              heading: 'Your account is locked for 4 hours',
+              lines: [`Someone typed a wrong password ${LOCK_AFTER} times in a row for your account, so sign in with a password is locked for 4 hours.`, 'If it was you, reset your password from the sign in page (Forgot password) to unlock it now. If it was not you, reset your password and tell an admin.'],
+            });
+          }
+          return res.status(423).json({ error: lockedMsg(r.lockedUntil), locked: true });
+        }
+      }
+      return res.status(401).json({ error: 'Wrong email or password. If you signed up with Google, use Continue with Google.' });
+    }
     if (user.disabled) return res.status(403).json({ error: DISABLED });
-    setSession(res, user.id);
+    if (user.failedLogins || user.lockedUntil) await store.clearLoginFailures(user.id);
+    setSession(res, user);
     res.json({ user: publicUser(user) });
+  }));
+
+  // Forgot password. The answer is the same whether or not the account exists, and comes before any work is done,
+  // so neither the words nor the timing tell anyone which emails have accounts.
+  app.post('/api/auth/forgot', wrap(async (req, res) => {
+    if (limited(`forgot:${req.ip}`, 10, 15 * 60_000)) return res.status(429).json({ error: 'Too many requests. Try again later.' });
+    const email = String(req.body?.email ?? '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) return res.status(400).json({ error: 'Enter a valid email address' });
+    res.json({ ok: true, message: 'If an account exists for this email, we have sent a link to set a new password. Check your inbox and spam folder. The link works for 1 hour.' });
+    try {
+      if (limited(`forgot:${email}`, 3, 60 * 60_000)) return; // at most 3 emails an hour to one address
+      const u = await (await getStore()).findByEmail(email);
+      if (u && !u.disabled) await sendReset(req, u, null);
+    } catch (e) { console.error('[forgot]', e); }
+  }));
+
+  // Set a new password with a reset link. The link works once; using it unlocks the account and ends other sessions.
+  app.post('/api/auth/reset', wrap(async (req, res) => {
+    if (limited(`reset:${req.ip}`, 20, 15 * 60_000)) return res.status(429).json({ error: 'Too many attempts. Try again later.' });
+    const token = String(req.body?.token ?? '');
+    const password = String(req.body?.password ?? '');
+    if (password.length < 8 || password.length > 128) return res.status(400).json({ error: 'Password must be 8 to 128 characters' });
+    const gone = 'This link does not work any more: it was used already or it expired. Ask for a new one from the sign in page.';
+    if (!/^[A-Za-z0-9_-]{20,100}$/.test(token)) return res.status(400).json({ error: gone });
+    const store = await getStore();
+    const userId = await store.useResetToken(sha256(token), Date.now());
+    const u = userId ? await store.findById(userId) : null;
+    if (!u) return res.status(400).json({ error: gone });
+    if (u.disabled) return res.status(403).json({ error: DISABLED });
+    u.passwordHash = await bcrypt.hash(password, 10);
+    await store.setPassword(u.id, u.passwordHash);
+    await store.clearLoginFailures(u.id);
+    await store.dropResetTokens(u.id);
+    clearLoginLimits(u.email);
+    await logActivity(u.id, `${u.name} (${u.email}) set a new password with a reset link`);
+    await notify([{ userId: u.id, text: 'Your password was changed and your other sessions were signed out. If this was not you, tell an admin at once.', link: '#/profile' }]);
+    mail(u.email, 'Your Concretio Academy password was changed', { heading: 'Your password was changed', lines: ['The password of your Concretio Academy account was just changed with a reset link, and your other sessions were signed out.', 'If this was not you, tell an admin at once.'] });
+    setSession(res, u);
+    res.json({ user: publicUser(u) });
   }));
 
   // Authorization code flow with PKCE, state and nonce.
@@ -270,7 +384,7 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
       if (user.googleSub && user.googleSub !== id.sub) return fail('This email is linked to a different Google account');
       if (!user.googleSub) await store.setGoogleSub(user.id, id.sub);
     }
-    setSession(res, user.id);
+    setSession(res, user);
     res.redirect(`${root}/#/`);
   }));
 
@@ -368,7 +482,7 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
   // People and roles. Admins only.
   app.get('/api/admin/users', requireUser, requireRole('admin'), wrap(async (_req, res) => {
     const rows = await (await getStore()).listAll();
-    res.json({ users: rows.map(({ user: u, progress }) => ({ id: u.id, name: u.name, email: u.email, joined: u.createdAt, lastActive: progress?.updatedAt ?? 0, role: roleOf(u), managerId: u.managerId ?? null, disabled: !!u.disabled })) });
+    res.json({ users: rows.map(({ user: u, progress }) => ({ id: u.id, name: u.name, email: u.email, joined: u.createdAt, lastActive: progress?.updatedAt ?? 0, role: roleOf(u), managerId: u.managerId ?? null, disabled: !!u.disabled, lockedUntil: u.lockedUntil && u.lockedUntil > Date.now() ? u.lockedUntil : null, password: !!u.passwordHash })) });
   }));
 
   // Disable or enable an account. A disabled person is signed out on their next request and cannot sign in.
@@ -385,6 +499,34 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
       if (!disabled) await notify([{ userId: target.id, text: `${req.me!.name} enabled your account again. Welcome back.`, link: '#/' }]);
     }
     res.json({ ok: true, disabled });
+  }));
+
+  // An admin emails a learner or manager a link to set a new password. Admins use Forgot password themselves.
+  app.post('/api/admin/users/:id/reset', requireUser, requireRole('admin'), wrap(async (req, res) => {
+    const target = await (await getStore()).findById(req.params.id);
+    if (!target) return res.status(404).json({ error: 'User not found' });
+    if (roleOf(target) === 'admin') return res.status(400).json({ error: 'Admins reset their own password with Forgot password on the sign in page.' });
+    if (target.disabled) return res.status(409).json({ error: 'This account is disabled. Enable it first.' });
+    if (limited(`adminreset:${target.id}`, 5, 60 * 60_000)) return res.status(429).json({ error: 'Five reset emails went to this person in the last hour. Wait a while before sending another.' });
+    if (!(await sendReset(req, target, req.me!))) return res.status(503).json({ error: 'Reset emails are not set up on this server (APP_URL is missing).' });
+    await logActivity(req.me!.id, `${req.me!.name} sent a password reset link to ${target.name} (${target.email})`);
+    await notify([{ userId: target.id, text: `${req.me!.name} sent you a link to set a new password. Check your email.`, link: '#/profile' }]);
+    res.json({ ok: true, emailed: emailConfigured() });
+  }));
+
+  // Ends a lockout early.
+  app.post('/api/admin/users/:id/unlock', requireUser, requireRole('admin'), wrap(async (req, res) => {
+    const store = await getStore();
+    const target = await store.findById(req.params.id);
+    if (!target) return res.status(404).json({ error: 'User not found' });
+    const was = !!(target.lockedUntil && target.lockedUntil > Date.now());
+    await store.clearLoginFailures(target.id);
+    clearLoginLimits(target.email);
+    if (was) {
+      await logActivity(req.me!.id, `${req.me!.name} unlocked the account of ${target.name} (${target.email})`);
+      await notify([{ userId: target.id, text: `${req.me!.name} unlocked your account. You can sign in again.`, link: '#/' }]);
+    }
+    res.json({ ok: true, unlocked: was });
   }));
 
   // Invites: a role and manager waiting for an email address. No email is sent; the admin shares the sign in link.

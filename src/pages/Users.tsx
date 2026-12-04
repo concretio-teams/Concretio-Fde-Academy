@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { roleOf, useAuth, type Role } from '../lib/auth';
 import { Button, PageHead } from '../ui';
 
-interface Person { id: string; name: string; email: string; joined: number; lastActive: number; role: Role; managerId: string | null; disabled: boolean }
+interface Person { id: string; name: string; email: string; joined: number; lastActive: number; role: Role; managerId: string | null; disabled: boolean; lockedUntil: number | null; password: boolean }
 interface Invite { email: string; role: Role; managerId: string | null; invitedBy: string | null; at: number }
 type Tab = 'members' | 'invites' | 'teams' | 'roles';
 
@@ -94,6 +94,15 @@ export function UsersPage() {
     setNote({ text: e ?? `${p.name} is now ${disabled ? 'disabled and signed out' : 'active again'}.`, bad: !!e });
     if (!e) setPeople((all) => all && all.map((x) => (x.id === p.id ? { ...x, disabled } : x)));
   };
+  const sendReset = async (p: Person) => {
+    const e = await send('POST', `/api/admin/users/${encodeURIComponent(p.id)}/reset`);
+    setNote({ text: e ?? `A link to set a new password was emailed to ${p.email}. It works once, for 24 hours.`, bad: !!e });
+  };
+  const unlock = async (p: Person) => {
+    const e = await send('POST', `/api/admin/users/${encodeURIComponent(p.id)}/unlock`);
+    setNote({ text: e ?? `${p.name} is unlocked and can sign in again.`, bad: !!e });
+    if (!e) setPeople((all) => all && all.map((x) => (x.id === p.id ? { ...x, lockedUntil: null } : x)));
+  };
   const cancelInvite = async (email: string) => {
     const e = await send('DELETE', `/api/admin/invites/${encodeURIComponent(email)}`);
     setNote({ text: e ?? `Invite for ${email} cancelled.`, bad: !!e });
@@ -164,8 +173,16 @@ export function UsersPage() {
                             </select>}
                       </td>
                       <td>
-                        <span className={`mbrstatus ${p.disabled ? 'off' : 'on'}`}>{p.disabled ? 'Disabled' : 'Active'}</span>
-                        {!locked && <button type="button" className="admlink mbract" onClick={() => void setStatus(p, !p.disabled)}>{p.disabled ? 'Enable' : 'Disable'}</button>}
+                        {p.disabled ? <span className="mbrstatus off">Disabled</span>
+                          : p.lockedUntil ? <span className="mbrstatus lock" title={`Locked until ${new Date(p.lockedUntil).toLocaleString()}`}>Locked</span>
+                          : <span className="mbrstatus on">Active</span>}
+                        {!locked && (
+                          <span className="mbracts">
+                            {p.lockedUntil && !p.disabled && <button type="button" className="admlink mbract show" onClick={() => void unlock(p)}>Unlock</button>}
+                            {p.role !== 'admin' && !p.disabled && <button type="button" className="admlink mbract" onClick={() => void sendReset(p)} title="Email a one-time link to set a new password">Send reset link</button>}
+                            <button type="button" className="admlink mbract" onClick={() => void setStatus(p, !p.disabled)}>{p.disabled ? 'Enable' : 'Disable'}</button>
+                          </span>
+                        )}
                       </td>
                       <td className={seen.old ? 'mbrold' : ''}>{seen.text}</td>
                       <td>{dateOf(p.joined)}</td>

@@ -15,7 +15,9 @@ export const isRole = (v: unknown): v is Role => typeof v === 'string' && (ROLES
 // disabled accounts cannot sign in or use the API; their progress is kept.
 // envAdminDone: ADMIN_EMAILS has already made this account an admin once. From then on the stored role decides,
 // so another admin can change it in the app without a config change or a restart.
-export interface UserRecord { id: string; email: string; name: string; passwordHash: string | null; googleSub: string | null; createdAt: number; role?: Role; managerId?: string | null; disabled?: boolean; envAdminDone?: boolean }
+export interface UserRecord { id: string; email: string; name: string; passwordHash: string | null; googleSub: string | null; createdAt: number; role?: Role; managerId?: string | null; disabled?: boolean; envAdminDone?: boolean; failedLogins?: number; lockedUntil?: number | null }
+/** A password reset link. Only the SHA-256 of the token is stored; the token itself is only in the email. */
+export interface ResetTokenRecord { hash: string; userId: string; expiresAt: number; usedAt: number | null; createdAt: number; createdBy: string | null }
 export interface ProgressRecord { data: ProgressData; updatedAt: number }
 // One message in a person's notification panel. link is an in-app hash route such as #/users.
 export interface NotificationRecord { id: string; userId: string; text: string; link: string | null; at: number; read: boolean }
@@ -43,6 +45,16 @@ export interface Store {
   /** Marks the given ids as read, or all of them when ids is null. Only the person's own notifications. */
   markRead(userId: string, ids: string[] | null): Promise<void>;
   setDisabled(userId: string, disabled: boolean): Promise<void>;
+  setPassword(userId: string, passwordHash: string): Promise<void>;
+  /** Counts one wrong password. When the count reaches lockAfter, the account is locked until lockUntil. Atomic. */
+  recordFailedLogin(userId: string, lockAfter: number, lockUntil: number): Promise<{ failed: number; lockedUntil: number | null }>;
+  /** Clears the wrong password count and any lock. */
+  clearLoginFailures(userId: string): Promise<void>;
+  addResetToken(t: ResetTokenRecord): Promise<void>;
+  /** Marks the token used and returns its person, if it exists, is unused and has not expired. Works once, even when raced. */
+  useResetToken(hash: string, now: number): Promise<string | null>;
+  /** Removes every reset link of this person (after a reset, every other link stops working). */
+  dropResetTokens(userId: string): Promise<void>;
   listInvites(): Promise<InviteRecord[]>;
   getInvite(email: string): Promise<InviteRecord | null>;
   putInvite(i: InviteRecord): Promise<void>;
@@ -157,7 +169,17 @@ async function createPgStore(url: string): Promise<Store> {
       day TEXT NOT NULL,
       at BIGINT NOT NULL
     );
-    CREATE INDEX IF NOT EXISTS academy_events_user_at ON academy_events (user_id, at);`);
+    CREATE INDEX IF NOT EXISTS academy_events_user_at ON academy_events (user_id, at);
+    ALTER TABLE academy_users ADD COLUMN IF NOT EXISTS failed_logins INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE academy_users ADD COLUMN IF NOT EXISTS locked_until BIGINT;
+    CREATE TABLE IF NOT EXISTS academy_reset_tokens (
+      hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES academy_users(id) ON DELETE CASCADE,
+      expires_at BIGINT NOT NULL,
+      used_at BIGINT,
+      created_at BIGINT NOT NULL,
+      created_by TEXT REFERENCES academy_users(id) ON DELETE SET NULL
+    );`);
   const event = (r: any): LearnEvent => ({ id: r.id, userId: r.user_id, course: r.course, lesson: r.lesson ?? null, seconds: Number(r.seconds), day: r.day, at: Number(r.at) });
   const cert = (r: any): CertificateRecord => ({
     id: r.id, userId: r.user_id, courseId: r.course_id, name: r.name, courseTitle: r.course_title, issuedAt: Number(r.issued_at),
@@ -172,6 +194,7 @@ async function createPgStore(url: string): Promise<Store> {
   const row = (r: any): UserRecord => ({
     id: r.id, email: r.email, name: r.name, passwordHash: r.password_hash ?? null, googleSub: r.google_sub ?? null, createdAt: Number(r.created_at),
     role: isRole(r.role) ? r.role : 'learner', managerId: r.manager_id ?? null, disabled: !!r.disabled, envAdminDone: !!r.env_admin_done,
+    failedLogins: Number(r.failed_logins ?? 0), lockedUntil: r.locked_until == null ? null : Number(r.locked_until),
   });
   return {
     kind: 'postgres',
@@ -196,6 +219,24 @@ async function createPgStore(url: string): Promise<Store> {
       else if (ids.length) await pool.query('UPDATE academy_notifications SET read = TRUE WHERE user_id = $1 AND id = ANY($2)', [userId, ids]);
     },
     async setDisabled(userId, disabled) { await pool.query('UPDATE academy_users SET disabled = $2 WHERE id = $1', [userId, disabled]); },
+    async setPassword(userId, hash) { await pool.query('UPDATE academy_users SET password_hash = $2 WHERE id = $1', [userId, hash]); },
+    async recordFailedLogin(userId, lockAfter, lockUntil) {
+      // The right hand side reads the row as it was, so the count and the lock change together in one statement.
+      const r = await pool.query(
+        'UPDATE academy_users SET failed_logins = failed_logins + 1, locked_until = CASE WHEN failed_logins + 1 >= $2 THEN $3 ELSE locked_until END WHERE id = $1 RETURNING failed_logins, locked_until',
+        [userId, lockAfter, lockUntil]);
+      const x = r.rows[0];
+      return { failed: Number(x?.failed_logins ?? 0), lockedUntil: x?.locked_until == null ? null : Number(x.locked_until) };
+    },
+    async clearLoginFailures(userId) { await pool.query('UPDATE academy_users SET failed_logins = 0, locked_until = NULL WHERE id = $1', [userId]); },
+    async addResetToken(t) {
+      await pool.query('INSERT INTO academy_reset_tokens (hash, user_id, expires_at, used_at, created_at, created_by) VALUES ($1,$2,$3,$4,$5,$6)', [t.hash, t.userId, t.expiresAt, t.usedAt, t.createdAt, t.createdBy]);
+    },
+    async useResetToken(hash, now) {
+      const r = await pool.query('UPDATE academy_reset_tokens SET used_at = $2 WHERE hash = $1 AND used_at IS NULL AND expires_at > $2 RETURNING user_id', [hash, now]);
+      return r.rows[0]?.user_id ?? null;
+    },
+    async dropResetTokens(userId) { await pool.query('DELETE FROM academy_reset_tokens WHERE user_id = $1', [userId]); },
     async listInvites() { return (await pool.query('SELECT * FROM academy_invites ORDER BY at DESC')).rows.map(invite); },
     async getInvite(email) { const r = await pool.query('SELECT * FROM academy_invites WHERE email = $1', [email]); return r.rows[0] ? invite(r.rows[0]) : null; },
     async putInvite(i) {
@@ -271,12 +312,13 @@ async function createPgStore(url: string): Promise<Store> {
 
 /* ---------------- JSON file (local development only; disks on Render free and Vercel are ephemeral) ---------------- */
 async function createFileStore(file: string): Promise<Store> {
-  interface Db { users: UserRecord[]; progress: Record<string, ProgressRecord>; notifications: NotificationRecord[]; invites: InviteRecord[]; activity: ActivityRecord[]; courses: Course[]; certificates: CertificateRecord[]; events: LearnEvent[] }
-  let db: Db = { users: [], progress: {}, notifications: [], invites: [], activity: [], courses: [], certificates: [], events: [] };
+  interface Db { resetTokens: ResetTokenRecord[]; users: UserRecord[]; progress: Record<string, ProgressRecord>; notifications: NotificationRecord[]; invites: InviteRecord[]; activity: ActivityRecord[]; courses: Course[]; certificates: CertificateRecord[]; events: LearnEvent[] }
+  let db: Db = { resetTokens: [], users: [], progress: {}, notifications: [], invites: [], activity: [], courses: [], certificates: [], events: [] };
   try { db = JSON.parse(await fs.readFile(file, 'utf8')); } catch { /* new file */ }
   if (!Array.isArray(db.courses)) db.courses = [];
   if (!Array.isArray(db.certificates)) db.certificates = [];
   if (!Array.isArray(db.events)) db.events = [];
+  if (!Array.isArray(db.resetTokens)) db.resetTokens = [];
   if (!Array.isArray(db.notifications)) db.notifications = [];
   if (!Array.isArray(db.invites)) db.invites = [];
   if (!Array.isArray(db.activity)) db.activity = [];
@@ -307,6 +349,24 @@ async function createFileStore(file: string): Promise<Store> {
       await persist();
     },
     async setDisabled(userId, disabled) { const u = user(userId); if (u) { u.disabled = disabled; await persist(); } },
+    async setPassword(userId, hash) { const u = user(userId); if (u) { u.passwordHash = hash; await persist(); } },
+    async recordFailedLogin(userId, lockAfter, lockUntil) {
+      const u = user(userId);
+      if (!u) return { failed: 0, lockedUntil: null };
+      u.failedLogins = (u.failedLogins ?? 0) + 1;
+      if (u.failedLogins >= lockAfter) u.lockedUntil = lockUntil;
+      await persist();
+      return { failed: u.failedLogins, lockedUntil: u.lockedUntil ?? null };
+    },
+    async clearLoginFailures(userId) { const u = user(userId); if (u && (u.failedLogins || u.lockedUntil)) { u.failedLogins = 0; u.lockedUntil = null; await persist(); } },
+    async addResetToken(t) { db.resetTokens.push({ ...t }); await persist(); },
+    async useResetToken(hash, now) {
+      const t = db.resetTokens.find((x) => x.hash === hash);
+      if (!t || t.usedAt !== null || t.expiresAt <= now) return null;
+      t.usedAt = now; await persist();
+      return t.userId;
+    },
+    async dropResetTokens(userId) { db.resetTokens = db.resetTokens.filter((t) => t.userId !== userId); await persist(); },
     async listInvites() { return [...db.invites].sort((a, b) => b.at - a.at); },
     async getInvite(email) { return db.invites.find((i) => i.email === email) ?? null; },
     async putInvite(i) { db.invites = [...db.invites.filter((x) => x.email !== i.email), i]; await persist(); },

@@ -39,8 +39,14 @@ const fakeGoogle = {
   exchange: async (p: { code: string }) => { const x = people[p.code]; if (!x) throw new Error('bad code'); return x; },
 };
 
-const { createApp } = await import('../server/app.js');
-const server = createApp({ google: fakeGoogle }).listen(0);
+const { createApp, clearRateLimits } = await import('../server/app.js');
+// Emails are caught here instead of being sent.
+const mails: { to: string; subject: string; text: string }[] = [];
+const fakeMailer = { async send(m: { to: string; subject: string; text: string }) { mails.push(m); } };
+const mailTo = (to: string, about: RegExp) => [...mails].reverse().find((m) => m.to === to && about.test(m.subject));
+const tokenIn = (text = '') => /#\/reset\/([A-Za-z0-9_-]+)/.exec(text)?.[1] ?? '';
+const settle = () => new Promise((r) => setTimeout(r, 50)); // emails leave in the background
+const server = createApp({ google: fakeGoogle, mailer: fakeMailer }).listen(0);
 const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 
 let failed = 0;
@@ -505,6 +511,96 @@ try {
     const back = (await old.call('GET', '/api/progress')).j?.data ?? {};
     const { courses, ...fde } = back;
     check('IN3-T552: existing FDE progress comes back identical, with only an empty courses key added', JSON.stringify(fde) === JSON.stringify(legacy) && JSON.stringify(courses) === '{}', JSON.stringify(back));
+  }
+
+
+  // ---- IN3-T559: account security: lockout, forgot password, admin reset ----
+  {
+    const { getStore } = await import('../server/store.js');
+    const { createHash } = await import('node:crypto');
+    const st = await getStore();
+    // Made in the store: the signup rate limit (10 an address) is already used up by the checks above.
+    const mk = async (id: string, email: string, name: string, pass: string) => st.createUser({ id, email, name, passwordHash: await bcrypt.hash(pass, 4), googleSub: null, createdAt: Date.now() });
+    await mk('u-lou', 'lou@concret.io', 'Lou Lock', 'rightpass1');
+    const louId = 'u-lou';
+    const lou = new Client();
+    check('T559: a learner signs in', (await lou.call('POST', '/api/auth/login', { email: 'lou@concret.io', password: 'rightpass1' })).s === 200);
+    const tryLogin = (password: string, email = 'lou@concret.io') => new Client().call('POST', '/api/auth/login', { email, password });
+    const wrong4 = [];
+    for (let i = 0; i < 4; i++) wrong4.push((await tryLogin('wrongpass1')).s);
+    check('T559: four wrong passwords are refused, not locked', wrong4.every((x) => x === 401), wrong4.join());
+    const fifth = await tryLogin('wrongpass1');
+    check('T559: the fifth wrong password locks the account', fifth.s === 423 && fifth.j?.locked === true && /locked for about 4 more hours/.test(fifth.j?.error), JSON.stringify(fifth.j));
+    check('T559: a locked account refuses the right password too', (await tryLogin('rightpass1')).s === 423);
+    await settle();
+    check('T559: the learner is emailed about the lock', !!mailTo('lou@concret.io', /locked/));
+    check('T559: admins are told in the bell', (await boss.call('GET', '/api/notifications')).j?.notifications?.some((n: { text: string }) => /Lou Lock is locked out/.test(n.text)));
+    const listed = (await boss.call('GET', '/api/admin/users')).j?.users?.find((u: { id: string }) => u.id === louId);
+    check('T559: the members list shows the lock', listed?.lockedUntil > Date.now() + 3.9 * 3600_000 && listed?.password === true, JSON.stringify(listed));
+    check('T559: a learner cannot unlock', (await lou.call('POST', `/api/admin/users/${louId}/unlock`)).s === 403);
+    check('T559: an admin unlocks', (await boss.call('POST', `/api/admin/users/${louId}/unlock`)).j?.unlocked === true);
+    check('T559: after the unlock the right password works', (await tryLogin('rightpass1')).s === 200);
+    clearRateLimits();
+    for (let i = 0; i < 4; i++) await tryLogin('wrongpass1');
+    check('T559: a right password resets the count', (await tryLogin('rightpass1')).s === 200 && (await tryLogin('wrongpass1')).s === 401);
+    clearRateLimits();
+    await st.clearLoginFailures(louId);
+    await st.recordFailedLogin(louId, 1, Date.now() - 1000);
+    check('T559: a lock that has ended lets the right password in', (await tryLogin('rightpass1')).s === 200);
+
+    // Admins are never locked (they keep the rate limit).
+    await mk('u-ada', 'ada@concret.io', 'Ada Admin', 'adapass12');
+    const adaId = 'u-ada';
+    await boss.call('PATCH', `/api/admin/users/${adaId}/role`, { role: 'admin' });
+    const adaTries = [];
+    for (let i = 0; i < 6; i++) adaTries.push((await tryLogin('wrongpass1', 'ada@concret.io')).s);
+    check('T559: an admin is not locked by wrong passwords', adaTries.every((x) => x === 401) && (await tryLogin('adapass12', 'ada@concret.io')).s === 200, adaTries.join());
+
+    clearRateLimits();
+    // Forgot password.
+    for (let i = 0; i < 5; i++) await tryLogin('wrongpass1');
+    const louOld = lou.cookie;
+    const known = await new Client().call('POST', '/api/auth/forgot', { email: 'lou@concret.io' });
+    const unknown = await new Client().call('POST', '/api/auth/forgot', { email: 'nobody-here@concret.io' });
+    check('T559: forgot password answers the same for known and unknown emails', known.s === 200 && unknown.s === 200 && known.j?.message === unknown.j?.message, JSON.stringify([known.j, unknown.j]));
+    check('T559: forgot password needs a valid email', (await new Client().call('POST', '/api/auth/forgot', { email: 'nope' })).s === 400);
+    await settle();
+    const resetMail = mailTo('lou@concret.io', /Reset/);
+    const tok = tokenIn(resetMail?.text);
+    check('T559: the reset email has a one-time link', tok.length >= 40 && /expires in 1 hour/.test(resetMail?.text ?? ''), resetMail?.text);
+    check('T559: no email goes to an unknown address', !mails.some((m) => m.to === 'nobody-here@concret.io'));
+    check('T559: a short new password is refused', (await new Client().call('POST', '/api/auth/reset', { token: tok, password: 'short' })).s === 400);
+    check('T559: a made up token is refused', (await new Client().call('POST', '/api/auth/reset', { token: 'x'.repeat(43), password: 'newpass123' })).s === 400);
+    const viaLink = new Client();
+    const done = await viaLink.call('POST', '/api/auth/reset', { token: tok, password: 'newpass123' });
+    check('T559: the link sets a new password and signs in', done.s === 200 && done.j?.user?.email === 'lou@concret.io' && (await viaLink.call('GET', '/api/auth/me')).s === 200);
+    check('T559: the link works only once', (await new Client().call('POST', '/api/auth/reset', { token: tok, password: 'another123' })).s === 400);
+    const stale = new Client(); stale.jar = Object.fromEntries(louOld.split('; ').map((kv) => [kv.slice(0, kv.indexOf('=')), kv.slice(kv.indexOf('=') + 1)]));
+    check('T559: sessions from before the reset are signed out', (await stale.call('GET', '/api/auth/me')).s === 401);
+    clearRateLimits();
+    check('T559: the reset unlocked the account and the old password is gone', (await tryLogin('newpass123')).s === 200 && (await tryLogin('rightpass1')).s === 401);
+    await settle();
+    check('T559: the learner is told the password changed', !!mailTo('lou@concret.io', /was changed/) && (await viaLink.call('GET', '/api/notifications')).j?.notifications?.some((n: { text: string }) => /password was changed/.test(n.text)));
+    const expired = 'E'.repeat(43);
+    await st.addResetToken({ hash: createHash('sha256').update(expired).digest('hex'), userId: louId, expiresAt: Date.now() - 1, usedAt: null, createdAt: Date.now() - 3600_000, createdBy: null });
+    check('T559: an expired link is refused', (await new Client().call('POST', '/api/auth/reset', { token: expired, password: 'newpass456' })).s === 400);
+
+    // An admin sends a reset link.
+    check('T559: a learner cannot send reset links', (await viaLink.call('POST', `/api/admin/users/${louId}/reset`)).s === 403);
+    check('T559: an admin cannot send one to an admin', (await boss.call('POST', `/api/admin/users/${adaId}/reset`)).s === 400);
+    const sent = await boss.call('POST', `/api/admin/users/${louId}/reset`);
+    await settle();
+    const adminMail = mailTo('lou@concret.io', /Reset/);
+    check('T559: an admin emails a learner a reset link that lasts 24 hours', sent.s === 200 && /an admin/.test(adminMail?.text ?? '') && /24 hours/.test(adminMail?.text ?? '') && tokenIn(adminMail?.text) !== tok, JSON.stringify(sent.j));
+    clearRateLimits();
+    check('T559: the admin link works', (await new Client().call('POST', '/api/auth/reset', { token: tokenIn(adminMail?.text), password: 'adminset123' })).s === 200 && (await tryLogin('adminset123')).s === 200);
+    for (let i = 0; i < 9; i++) await tryLogin('wrongpass1', 'ada@concret.io');
+    check('T559: many wrong passwords hit the rate limit', (await tryLogin('adapass12', 'ada@concret.io')).s === 429);
+    await new Client().call('POST', '/api/auth/forgot', { email: 'ada@concret.io' });
+    await settle();
+    await new Client().call('POST', '/api/auth/reset', { token: tokenIn(mailTo('ada@concret.io', /Reset/)?.text), password: 'adanew1234' });
+    check('T559: after a reset the rate limit no longer blocks that email', (await tryLogin('adanew1234', 'ada@concret.io')).s === 200);
+    check('T559: the activity log records the reset and the lock', ((t) => /sent a password reset link to Lou Lock/.test(t) && /was locked out/.test(t))(JSON.stringify((await boss.call('GET', '/api/admin/activity')).j)));
   }
 
   // ---- stale progress in a browser must not leak into another account ----

@@ -20,7 +20,7 @@ import { AdminHome, TeamPage } from './pages/Dashboards';
 import { NotificationBell } from './components/Notifications';
 import { isFdeRoute } from './lib/fde';
 import { JourneyPage } from './pages/Journey';
-import { AuthScreen } from './pages/AuthScreen';
+import { AuthScreen, ResetPage } from './pages/AuthScreen';
 import { Onboarding } from './pages/Onboarding';
 import { SetupPage } from './pages/Setup';
 import { TiersPage } from './pages/Tiers';
@@ -107,6 +107,8 @@ export function App() {
 
   // Anyone can check a certificate, signed in or not, so the verify page stands on its own.
   if (route[0] === 'verify') return <VerifyPage key={route[1] ?? ''} id={route[1]} />;
+  // A password reset link works signed in or not.
+  if (route[0] === 'reset') return <ResetPage token={route[1]} />;
   // The academy sits behind sign-in. A first-time learner is walked through setup before anything else.
   // If the API is unreachable (static hosting, offline), the app opens as before and saves locally.
   if (auth.status === 'loading' || (auth.status === 'user' && !loaded)) return <div className="splash"><img src={LOGO_FULL} alt="Concretio" height={30} /><div className="spin" aria-label="Loading" /></div>;

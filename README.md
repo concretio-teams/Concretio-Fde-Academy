@@ -62,7 +62,9 @@ Adds a demo admin, three managers with teams, 16 learners, course progress, quiz
 | `JWT_SECRET` | production | 16+ random characters, signs login cookies. Generate: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
 | `DATABASE_URL` | production | Neon Postgres connection string (use the pooled one). Tables are created automatically. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | for sign in | From a Google Cloud OAuth client of type Web application. See "Google sign in" below. |
-| `APP_URL` | for sign in | Public address, for example `https://concretio-fde-academy.fly.dev`. Locally `http://localhost:5173`. |
+| `APP_URL` | for sign in and email | Public address, for example `https://concretio-fde-academy.fly.dev`. Locally `http://localhost:5173`. In production, reset emails are only sent when it is set (links are never built from request headers). |
+| `RESEND_API_KEY` | for email | Resend API key. Without it, emails (reset links, lock notices) are written to the server log instead of being sent, which is how local work runs. |
+| `EMAIL_FROM` | for email | Sender, on a domain verified in Resend, for example `Concretio Academy <academy@concret.io>`. |
 | `ALLOWED_EMAIL_DOMAINS` | recommended | Comma separated, for example `concret.io`. Empty allows any Google account. |
 | `ADMIN_EMAILS` | no | Comma separated emails made **admin** the first time they are seen (bootstrap for a new install). After that their role is managed on **Members and roles** (`#/users`) like everyone else's; changing this list is not needed to promote or demote anyone. |
 | `PGSSL` | no | `disable` if your Postgres has no TLS |
@@ -133,7 +135,9 @@ The API runs as one serverless function (`api/index.ts`); `/api/*` is rewritten 
 - **Two ways in, one account.** Google (OpenID Connect, authorization code flow with PKCE, state and nonce) and email with password. Both reach the same account, matched by email, so existing password users keep working and can also use Google. For Google the server checks the ID token signature, audience, issuer and nonce, requires a verified email, and enforces `ALLOWED_EMAIL_DOMAINS` itself, so the domain hint sent to Google is not what protects you. After an account has been used with Google it is tied to that one Google identity.
 - Passwords are hashed with bcrypt. Sessions are signed, HttpOnly, SameSite=Lax cookies (Secure in production); state changing requests are same-origin checked; sign in and sign up are rate limited per server instance.
 - **Email addresses typed at password sign up are not verified.** Someone could register another person's `@concret.io` address with a password before that person ever signs in. The person can still use Google with that email and will reach the same account, but whoever set the password can also get in. The data at stake is learning progress only. To close this gap, turn password sign up off once everyone has used Google, or add email verification.
-- There is no password reset flow yet; people who forget a password can use Google.
+- **Password reset.** Forgot password on the sign in page emails a one-time link (valid 1 hour); an admin can send a learner or manager a link from Members and roles (valid 24 hours). Only a SHA-256 of each token is stored. The answer to Forgot password is the same for every address. Setting a new password signs out every other session.
+- **Lockout.** After 5 wrong passwords in a row a learner or manager account is locked for 4 hours, even for the right password. A password reset or an admin (Unlock on Members and roles) ends it early, and the person and every admin are told. Admins are not locked; they keep the rate limit. Google sign in is not affected by the lock.
+- **Emergency admin recovery.** If no admin can sign in, someone with server access runs `npm run admin:recover -- someone@concret.io` (on Fly: `flyctl ssh console -a concretio-fde-academy`, then `cd /app`). It makes that account an active admin, ends any lockout, writes the activity log and tells the other admins. Add `--link` to print a one-time link to set a new password (needs `APP_URL` or `--base=<address>`). Nothing about it is reachable from the web.
 - Progress and emails are stored in Neon as readable data. Encryption at rest and roles are parked on the `feat/sso-rbac` branch and are not part of this.
 
 ## Structure

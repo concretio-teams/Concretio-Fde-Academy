@@ -113,6 +113,29 @@ export async function signIn(mode: 'login' | 'signup', email: string, password: 
   }
 }
 
+/** Asks for a reset link by email. The server answers the same for every address. */
+export async function requestReset(email: string): Promise<{ ok: boolean; text: string }> {
+  try {
+    const r = await api<{ message?: string; error?: string }>('/api/auth/forgot', { method: 'POST', body: JSON.stringify({ email }) });
+    return r.ok ? { ok: true, text: r.body.message || 'Check your email.' } : { ok: false, text: r.body.error || 'Could not send the link' };
+  } catch {
+    return { ok: false, text: 'The server is not reachable. Check your connection and try again.' };
+  }
+}
+
+/** Sets a new password with the token from a reset link, then signs in. */
+export async function resetPassword(token: string, password: string): Promise<string | null> {
+  try {
+    const r = await api<{ user: AuthUser }>('/api/auth/reset', { method: 'POST', body: JSON.stringify({ token, password }) });
+    if (!r.ok) return r.body.error || 'Could not set the password';
+    set({ status: 'user', user: r.body.user });
+    await pullAndMerge();
+    return null;
+  } catch {
+    return 'The server is not reachable. Check your connection and try again.';
+  }
+}
+
 export async function signOut(): Promise<void> {
   clearTimeout(timer);
   if (state.status === 'user') await push(); // flush pending changes first
