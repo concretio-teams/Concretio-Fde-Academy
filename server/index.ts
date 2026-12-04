@@ -21,5 +21,11 @@ getStore()
       console.warn('[warn] DATABASE_URL is not set: using a local JSON file. Data is lost on redeploy unless a persistent disk is attached.');
     }
     app.listen(port, () => console.log(`Claude Code Academy listening on :${port} (storage: ${s.kind})`));
+    // Due date reminders. Fly stops idle machines, so the sweep runs soon after every start and then every hour
+    // while the machine is up; each reminder is recorded once, so running often never sends one twice.
+    const sweep = app.locals.dueSweep as () => Promise<number>;
+    const run = () => sweep().then((n) => { if (n) console.log(`[due] sent ${n} reminder${n === 1 ? '' : 's'}`); }).catch((e) => console.error('[due] sweep failed:', e));
+    setTimeout(run, 15_000);
+    setInterval(run, 60 * 60_000).unref();
   })
   .catch((e) => { console.error('Failed to start:', e.message); process.exit(1); });

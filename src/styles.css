@@ -1104,3 +1104,36 @@ tr.mbroff .mbrwho b { color: var(--muted); }
 .ins-table td .progress { min-width: 60px; }
 @media (max-width: 600px) { .ins-bars { gap: 3px; height: 140px; padding: 12px 10px 6px; } .ins-list li { grid-template-columns: minmax(0, 1fr) auto; } .ins-list .ins-meter { display: none; } }
 @media (prefers-reduced-motion: reduce) { .ins-bar i, .ins-step { animation: none; } }
+
+/* Badges for due dates */
+.badge.bad { background: var(--bad-soft); color: var(--bad); border-color: transparent; }
+.badge.info { background: var(--surface2); color: var(--text); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* Due dates page */
+.h3 { font-size: 1.05rem; font-weight: 600; margin: 0; }
+.duebox { gap: 14px; }
+.duegrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.duegrid label { display: grid; gap: 6px; font-size: .85rem; font-weight: 500; color: var(--muted); }
+.duegrid select, .duegrid input, .duefind { width: 100%; min-height: 38px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: inherit; font: inherit; }
+.duegrid select:focus-visible, .duegrid input:focus-visible, .duefind:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.duebar { flex-wrap: wrap; gap: 10px; align-items: center; }
+.duefind { max-width: 260px; }
+.duetable .c-person { width: 30%; }
+.duetable .c-day { width: 150px; }
+.duetable .c-state { width: 150px; }
+.duetable .c-act { width: 90px; }
+.duetable td { overflow-wrap: anywhere; vertical-align: top; }
+.admtable.duetable th, .admtable.duetable th:nth-child(n) { width: auto; }
+.admtable.duetable td:nth-child(n) { display: table-cell; }
+@media (max-width: 640px) {
+  .duefind { max-width: none; }
+  .duetable colgroup, .duetable thead { display: none; }
+  .duetable, .duetable tbody, .duetable tr, .duetable td { display: block; width: auto; }
+  .duetable tr { padding: 12px 14px; border-bottom: 1px solid var(--border); display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
+  .duetable tr:last-child { border-bottom: 0; }
+  .duetable td { padding: 0; border: 0; }
+  .admtable.duetable td:nth-child(n) { display: block; }
+  .duetable td:nth-child(1), .duetable td:nth-child(2) { grid-column: 1 / -1; }
+  .duetable td:nth-child(5) { grid-column: 1 / -1; }
+}

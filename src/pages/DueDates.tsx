@@ -1,0 +1,158 @@
+// Due dates (#/due). Admins set a date on a course for one person, a manager's team or everyone; managers for one
+// direct report or their whole team. Below the form: every date this person may see, with who has finished.
+import { useMemo, useState } from 'react';
+import { dueLabel, dueProblem, longDay } from '../../shared/due';
+import { utcDay } from '../../shared/insights';
+import { useApi } from '../lib/api';
+import { roleOf, useAuth } from '../lib/auth';
+import type { CohortRow, CourseCard } from '../lib/people';
+import { Badge, Button, PageHead } from '../ui';
+
+interface DueRow { userId: string; name: string; email: string; courseId: string; courseTitle: string; due: string; done: boolean; setBy: string | null }
+type Kind = 'user' | 'team' | 'all';
+
+async function post(body: unknown): Promise<{ error?: string; count?: number }> {
+  try {
+    const r = await fetch('/api/due', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    return r.ok ? j : { error: j.error || `Could not save (${r.status})` };
+  } catch { return { error: 'The server is not reachable. Check your connection and try again.' }; }
+}
+
+export function DueDatesPage() {
+  const auth = useAuth();
+  const admin = roleOf(auth.user) === 'admin';
+  const me = auth.user?.id ?? '';
+  const people = useApi('/api/admin/cohort', (j) => (j.learners ?? []) as CohortRow[]);
+  const courses = useApi('/api/courses', (j) => ((j.courses ?? []) as CourseCard[]).filter((c) => c.builtin || c.status === 'published'));
+  const list = useApi('/api/due', (j) => ({ due: (j.due ?? []) as DueRow[], today: (j.today as string) ?? utcDay(Date.now()) }));
+  const today = list.state === 'ok' ? list.data.today : utcDay(Date.now());
+
+  const [courseId, setCourseId] = useState('');
+  const [kind, setKind] = useState<Kind>('team');
+  const [userId, setUserId] = useState('');
+  const [managerId, setManagerId] = useState('');
+  const [day, setDay] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ text: string; bad: boolean } | null>(null);
+  const [filter, setFilter] = useState('');
+
+  const all = people.state === 'ok' ? people.data.filter((p) => !p.disabled) : [];
+  // A manager sees only their reports here; an admin picks among learners and managers.
+  const learners = all.filter((p) => (admin ? p.role !== 'admin' : p.managerId === me));
+  const managers = all.filter((p) => p.role === 'manager');
+  const teamOf = admin ? managerId : me;
+  const reach = kind === 'all' ? learners.length : kind === 'team' ? all.filter((p) => p.managerId === teamOf).length : userId ? 1 : 0;
+
+  const rows = useMemo(() => {
+    const d = list.state === 'ok' ? list.data.due : [];
+    const n = filter.trim().toLowerCase();
+    return d.filter((r) => !n || `${r.name} ${r.email} ${r.courseTitle}`.toLowerCase().includes(n));
+  }, [list, filter]);
+
+  if (people.state === 'loading' || courses.state === 'loading') return <PageHead kicker="Manage" title="Due dates">Loading...</PageHead>;
+  const courseList = courses.state === 'ok' ? courses.data : [];
+  const target = kind === 'user' ? { kind, id: userId } : kind === 'team' ? { kind, managerId: teamOf } : { kind };
+  const problem = !courseId ? 'Pick a course' : kind === 'user' && !userId ? 'Pick a person' : kind === 'team' && !teamOf ? 'Pick a manager' : dueProblem(day, today);
+
+  const save = async (due: string | null) => {
+    setBusy(true); setNote(null);
+    const r = await post({ courseId, due, target });
+    setBusy(false);
+    const title = courseList.find((c) => c.id === courseId)?.title ?? 'the course';
+    if (r.error) setNote({ text: r.error, bad: true });
+    else {
+      setNote({ text: due ? `Due date set for ${r.count} ${r.count === 1 ? 'person' : 'people'}. They were told in their notifications, and reminders go out 7 days and 1 day before.` : `Due date removed for ${r.count} ${r.count === 1 ? 'person' : 'people'} on ${title}.`, bad: false });
+      list.reload();
+    }
+  };
+  const removeOne = async (r: DueRow) => {
+    const res = await post({ courseId: r.courseId, due: null, target: { kind: 'user', id: r.userId } });
+    setNote(res.error ? { text: res.error, bad: true } : { text: `Removed the due date of ${r.courseId === 'fde' ? 'FDE Program' : r.courseTitle} for ${r.name}.`, bad: false });
+    if (!res.error) list.reload();
+  };
+
+  return (
+    <div className="stack page-gap">
+      <PageHead kicker="Manage" title="Due dates">
+        {admin ? 'Set the date a course should be finished by, for one person, a team or everyone.' : 'Set the date a course should be finished by, for one of your direct reports or your whole team.'} Each person is told, and gets a reminder 7 days and 1 day before, and once if it is missed.
+      </PageHead>
+
+      <section className="card stack duebox" aria-labelledby="due-set">
+        <h2 id="due-set" className="h3">Set a due date</h2>
+        <div className="duegrid">
+          <label>Course
+            <select value={courseId} onChange={(e) => setCourseId(e.target.value)}>
+              <option value="">Pick a course</option>
+              {courseList.map((c) => <option key={c.id} value={c.id}>{c.builtin ? 'FDE Program' : c.title}</option>)}
+            </select>
+          </label>
+          <label>For
+            <select value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
+              <option value="team">{admin ? 'A team' : 'My whole team'}</option>
+              <option value="user">One person</option>
+              {admin && <option value="all">Every learner and manager</option>}
+            </select>
+          </label>
+          {kind === 'user' && (
+            <label>Person
+              <select value={userId} onChange={(e) => setUserId(e.target.value)}>
+                <option value="">Pick a person</option>
+                {learners.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.email})</option>)}
+              </select>
+            </label>
+          )}
+          {kind === 'team' && admin && (
+            <label>Team of
+              <select value={managerId} onChange={(e) => setManagerId(e.target.value)}>
+                <option value="">Pick a manager</option>
+                {managers.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </select>
+            </label>
+          )}
+          <label>Finish by
+            <input type="date" value={day} min={today} onChange={(e) => setDay(e.target.value)} />
+          </label>
+        </div>
+        <div className="row duebar">
+          <Button variant="primary" disabled={busy || !!problem} onClick={() => void save(day)}>{busy ? 'Saving...' : 'Set due date'}</Button>
+          <Button disabled={busy || !courseId || (kind === 'user' && !userId) || (kind === 'team' && !teamOf)} onClick={() => void save(null)}>Remove due date</Button>
+          <span className="small muted">{problem && problem !== 'Pick a date' ? problem : reach ? `Applies to ${reach} ${reach === 1 ? 'person' : 'people'} now. People who join later get no date until you set one.` : kind === 'team' ? 'This team has no members yet.' : ''}</span>
+        </div>
+        {note && <p className={`small ${note.bad ? 'warnText' : 'muted'}`} role="status">{note.text}</p>}
+      </section>
+
+      <section className="stack" aria-labelledby="due-list">
+        <div className="row spread">
+          <h2 id="due-list" className="h3">{admin ? 'Every due date' : 'Due dates of your team'} {list.state === 'ok' && <span className="count">{list.data.due.length}</span>}</h2>
+          <input className="duefind" type="search" placeholder="Search person or course" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Search due dates" />
+        </div>
+        {list.state === 'loading' ? <p className="muted">Loading...</p>
+          : list.state === 'error' ? <p className="warnText">{list.error}</p>
+          : rows.length === 0 ? <div className="admempty">{list.data.due.length ? 'No due date matches this search.' : 'No due dates yet. Set one above.'}</div>
+          : (
+            <div className="admtablewrap">
+              <table className="admtable duetable">
+                <colgroup><col className="c-person" /><col /><col className="c-day" /><col className="c-state" /><col className="c-act" /></colgroup>
+                <thead><tr><th>Person</th><th>Course</th><th>Due</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
+                <tbody>
+                  {rows.map((r) => {
+                    const l = dueLabel(r.due, today);
+                    return (
+                      <tr key={r.userId + r.courseId}>
+                        <td><b>{r.name}</b><div className="small muted">{r.email}</div></td>
+                        <td>{r.courseId === 'fde' ? 'FDE Program' : r.courseTitle}{r.setBy && <div className="small muted">Set by {r.setBy}</div>}</td>
+                        <td className="dueday">{longDay(r.due)}</td>
+                        <td>{r.done ? <Badge tone="ok">Finished</Badge> : <Badge tone={l.tone}>{l.text}</Badge>}</td>
+                        <td><button type="button" className="admlink" onClick={() => void removeOne(r)}>Remove</button></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+      </section>
+    </div>
+  );
+}

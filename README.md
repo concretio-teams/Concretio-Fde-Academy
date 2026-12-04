@@ -35,6 +35,8 @@ Every account has one role. The server checks it on every admin request, reading
 
 `ADMIN_EMAILS` only bootstraps the first admins: the first time such an account is seen, the admin role is stored on it and logged. From then on every role, theirs included, is changed on Members and roles and applies at once, with no config change and no restart. Nobody can demote or disable themselves, so an admin always remains.
 
+**Due dates** (`#/due`): an admin sets the day a course should be finished for one person, a manager's team or every learner and manager; a manager does it for one direct report or their whole team. Each person is told in their notifications and sees the date on the course card. Reminders go to the bell and by email 7 days before, 1 day before and once on the first day it is overdue, when the manager is told too. A finished course gets no reminders. A team or everyone means the people in it at that moment; someone who joins later gets no date until one is set. Days are counted in UTC.
+
 ## Run it locally
 
 ```
@@ -118,6 +120,8 @@ Production runs on Fly (`concretio-fde-academy`). Every push to `main`, includin
 
 1. Set the runtime config once: `flyctl secrets set -a concretio-fde-academy DATABASE_URL=... JWT_SECRET=... GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=... ADMIN_EMAILS=... ALLOWED_EMAIL_DOMAINS=concret.io APP_URL=https://concretio-fde-academy.fly.dev NODE_ENV=production`. The database is Neon.
 2. Check `https://concretio-fde-academy.fly.dev/api/health`: it should report `"storage":"postgres"`.
+
+Due date reminders are sent by the running server: about 15 seconds after it starts and then every hour while it is up. Fly stops an idle machine, so a reminder can go out a few hours late on a quiet day, never twice. The Vercel deploy has no timer, so it sends no reminders; the notes about a new or removed date still work there.
 
 Render is no longer used.
 

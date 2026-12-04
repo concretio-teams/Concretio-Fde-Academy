@@ -46,7 +46,8 @@ const fakeMailer = { async send(m: { to: string; subject: string; text: string }
 const mailTo = (to: string, about: RegExp) => [...mails].reverse().find((m) => m.to === to && about.test(m.subject));
 const tokenIn = (text = '') => /#\/reset\/([A-Za-z0-9_-]+)/.exec(text)?.[1] ?? '';
 const settle = () => new Promise((r) => setTimeout(r, 50)); // emails leave in the background
-const server = createApp({ google: fakeGoogle, mailer: fakeMailer }).listen(0);
+const smokeApp = createApp({ google: fakeGoogle, mailer: fakeMailer });
+const server = smokeApp.listen(0);
 const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 
 let failed = 0;
@@ -654,6 +655,81 @@ try {
     await boss.call('PATCH', `/api/admin/courses/${courseId}/status`, { status: 'published' });
     const notes = (await nia.call('GET', '/api/notifications')).j?.notifications ?? [];
     check('T560: a notification never carries the person id', notes.length > 0 && notes.every((n: object) => !('userId' in n)));
+  }
+
+
+  // ---- IN3-T561: course due dates and reminders ----
+  {
+    clearRateLimits();
+    const DAY = 86_400_000;
+    const dayPlus = (n: number, from = Date.now()) => new Date(from + n * DAY).toISOString().slice(0, 10);
+    const sweep = smokeApp.locals.dueSweep as (now?: number) => Promise<number>;
+    const bell = async (c: Client) => ((await c.call('GET', '/api/notifications')).j?.notifications ?? []).map((n: { text: string }) => n.text) as string[];
+    const count = (list: string[], re: RegExp) => list.filter((t) => re.test(t)).length;
+    const nia = new Client();
+    await nia.call('POST', '/api/auth/login', { email: 'nia@concret.io', password: 'niapass123' });
+    const mo = new Client();
+    await mo.call('POST', '/api/auth/login', { email: 'mo@concret.io', password: 'mopass1234' });
+    const niaId: string = (await nia.call('GET', '/api/auth/me')).j?.user?.id;
+    const moId: string = (await mo.call('GET', '/api/auth/me')).j?.user?.id;
+    const patUser: string = (await pw.call('GET', '/api/auth/me')).j?.user?.id;
+    const courseId: string = (await boss.call('GET', '/api/courses/expense-policy')).j?.course?.id;
+    const due5 = dayPlus(5);
+    const set = (c: Client, body: object) => c.call('POST', '/api/due', { courseId, ...body });
+
+    // Who may set what.
+    check('T561: a learner cannot set due dates', (await set(nia, { due: due5, target: { kind: 'user', id: niaId } })).s === 403);
+    check('T561: a manager cannot set one for someone outside the team', (await set(mo, { due: due5, target: { kind: 'user', id: patUser } })).s === 403);
+    check('T561: a manager cannot set one for another team', (await set(mo, { due: due5, target: { kind: 'team', managerId: 'someone-else' } })).s === 403);
+    check('T561: a manager cannot set one for everyone', (await set(mo, { due: due5, target: { kind: 'all' } })).s === 403);
+    check('T561: a past date is refused', (await set(mo, { due: dayPlus(-1), target: { kind: 'user', id: niaId } })).s === 400);
+    check('T561: a date more than 2 years ahead is refused', (await set(mo, { due: dayPlus(800), target: { kind: 'user', id: niaId } })).s === 400);
+    check('T561: a nonsense date is refused', (await set(mo, { due: '2027-02-30', target: { kind: 'user', id: niaId } })).s === 400);
+    check('T561: an unknown course is refused', (await mo.call('POST', '/api/due', { courseId: 'nope', due: due5, target: { kind: 'user', id: niaId } })).s === 400);
+    const r1 = await set(mo, { due: due5, target: { kind: 'user', id: niaId } });
+    check('T561: a manager sets a date for a direct report', r1.s === 200 && r1.j?.count === 1, JSON.stringify(r1.j));
+    check('T561: the learner is told in the bell', count(await bell(nia), /Mo Manager set a due date: finish Expense policy by/) === 1);
+    const mine = (await nia.call('GET', '/api/due/mine')).j?.due ?? [];
+    check('T561: the learner sees their own due date', mine.length === 1 && mine[0].due === due5 && mine[0].slug === 'expense-policy' && mine[0].done === false, JSON.stringify(mine));
+    check('T561: a learner cannot list everyone\'s due dates', (await nia.call('GET', '/api/due')).s === 403);
+    const team = (await mo.call('GET', '/api/due')).j?.due ?? [];
+    check('T561: a manager lists only their reports', team.length >= 1 && team.every((d: { name: string }) => d.name === 'Nia Note'), JSON.stringify(team));
+
+    // The admin sets one for a person who already finished: no reminders for them.
+    check('T561: the admin sets a date for anyone', (await set(boss, { due: dayPlus(3), target: { kind: 'user', id: patUser } })).s === 200);
+    const all = (await boss.call('GET', '/api/due')).j?.due ?? [];
+    check('T561: the admin list shows who has finished', all.some((d: { name: string; done: boolean }) => d.name === 'Pat Password' && d.done) && all.some((d: { name: string; done: boolean }) => d.name === 'Nia Note' && !d.done), JSON.stringify(all));
+
+    // Reminders: 7 days before, 1 day before, once overdue; each once.
+    const now = Date.now();
+    await sweep(now);
+    check('T561: the 7 day reminder reaches the bell', count(await bell(nia), /^Reminder: Expense policy is due on .*within a week/) === 1);
+    await settle();
+    check('T561: the 7 day reminder is emailed', !!mailTo('nia@concret.io', /^Due soon: Expense policy$/));
+    check('T561: a finished course gets no reminder', count(await bell(pw), /^Reminder: Expense policy/) === 0);
+    await sweep(now);
+    check('T561: a second sweep sends nothing new', count(await bell(nia), /^Reminder: Expense policy is due on/) === 1);
+    await set(mo, { due: due5, target: { kind: 'team', managerId: moId } });
+    await sweep(now);
+    check('T561: setting the same date again does not repeat a reminder', count(await bell(nia), /^Reminder: Expense policy is due on/) === 1);
+    await sweep(now + 4 * DAY);
+    check('T561: the 1 day reminder says tomorrow', count(await bell(nia), /^Reminder: Expense policy is due tomorrow/) === 1);
+    await sweep(now + 6 * DAY);
+    await sweep(now + 7 * DAY);
+    check('T561: the overdue note goes out once', count(await bell(nia), /^Expense policy was due on .* and is not finished yet/) === 1);
+    check('T561: the manager hears once when a report is overdue', count(await bell(mo), /Nia Note, who reports to you, has not finished Expense policy/) === 1);
+    await settle();
+    check('T561: the overdue email goes out', !!mailTo('nia@concret.io', /^Overdue: Expense policy$/));
+
+    // A new date starts the reminders over; removing the date tells the learner.
+    await set(boss, { due: dayPlus(2), target: { kind: 'user', id: niaId } });
+    await sweep(now);
+    check('T561: a new date starts reminders over', count(await bell(nia), /^Reminder: Expense policy is due on/) === 2);
+    const gone = await set(boss, { due: null, target: { kind: 'team', managerId: moId } });
+    check('T561: removing a team date counts the people', gone.s === 200 && gone.j?.count === 1, JSON.stringify(gone.j));
+    check('T561: the learner is told the date was removed', count(await bell(nia), /removed the due date for Expense policy/) === 1);
+    check('T561: no date left for the learner', ((await nia.call('GET', '/api/due/mine')).j?.due ?? []).length === 0);
+    await set(boss, { due: null, target: { kind: 'user', id: patUser } });
   }
 
   // ---- stale progress in a browser must not leak into another account ----

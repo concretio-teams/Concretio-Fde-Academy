@@ -16,7 +16,7 @@ export function Card({ children, className = '', onClick }: { children: ReactNod
   return <div className={`card ${className}`}>{children}</div>;
 }
 
-export function Badge({ tone, children }: { tone?: 'ok' | 'accent' | 'warn'; children: ReactNode }) {
+export function Badge({ tone, children }: { tone?: 'ok' | 'accent' | 'warn' | 'bad' | 'info'; children: ReactNode }) {
   return <span className={`badge ${tone ?? ''}`}>{children}</span>;
 }
 

@@ -1,5 +1,7 @@
 // Course catalog (the learner's home), course home, lesson reader, course quiz and the profile page.
 // The FDE Program is course 1: its card opens its own dashboard (#/fde), so nothing inside it changes.
+import { dueLabel } from '../../shared/due';
+import { utcDay } from '../../shared/insights';
 import { useEffect, useState } from 'react';
 import { FDE_COURSE, type Course } from '../../shared/courses';
 import type { CourseProgress } from '../../shared/progress';
@@ -58,13 +60,17 @@ export const greeting = (name?: string) => {
   return `${h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'}${first ? `, ${first}` : ''}`;
 };
 
-function CourseTile({ c, pct, i }: { c: CourseCard; pct: number; i: number }) {
+interface MyDue { courseId: string; due: string; done: boolean }
+
+function CourseTile({ c, pct, i, due, today }: { c: CourseCard; pct: number; i: number; due?: string; today: string }) {
+  const d = due && pct < 100 ? dueLabel(due, today) : null;
   return (
     <a className="card click coursecard" href={c.builtin ? '#/fde' : href('courses', c.slug)} style={{ ['--i' as string]: i }}>
       <div className="row cc-top">
         <span className="cc-icon" aria-hidden="true"><Icon name={c.builtin ? 'award' : 'book'} /></span>
         {c.status !== 'published' && <Badge tone={STATUS_TONE[c.status]}>{STATUS_LABEL[c.status]}</Badge>}
         {pct === 100 && <Badge tone="ok">Done</Badge>}
+        {d && <Badge tone={d.tone}>{d.text}</Badge>}
       </div>
       <h3>{c.builtin ? 'FDE Program' : shortTitle(c.title)}</h3>
       <p className="muted cc-sum">{c.summary || 'No summary yet.'}</p>
@@ -82,6 +88,9 @@ export function CatalogPage({ home = false }: { home?: boolean }) {
   const auth = useAuth();
   const admin = roleOf(auth.user) === 'admin';
   const res = useApi('/api/courses', (j) => (j.courses ?? []) as CourseCard[]);
+  const dues = useApi('/api/due/mine', (j) => (j.due ?? []) as MyDue[]);
+  const dueOf = new Map(dues.state === 'ok' ? dues.data.map((x) => [x.courseId, x.due]) : []);
+  const today = utcDay(Date.now());
   const [q, setQ] = useState('');
   const fde = overall(p).pct;
 
@@ -122,7 +131,7 @@ export function CatalogPage({ home = false }: { home?: boolean }) {
   const section = (title: string, items: CourseCard[], note?: string) => items.length > 0 && (
     <section className="dsec">
       <div className="dsec-head"><h2>{title} <span className="count">{items.length}</span></h2>{note && <span className="muted small">{note}</span>}</div>
-      <div className="grid c3">{items.map((c) => <CourseTile key={c.id} c={c} pct={mine(c)} i={k++} />)}</div>
+      <div className="grid c3">{items.map((c) => <CourseTile key={c.id} c={c} pct={mine(c)} i={k++} due={dueOf.get(c.id)} today={today} />)}</div>
     </section>
   );
 

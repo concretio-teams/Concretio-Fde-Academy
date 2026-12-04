@@ -3,6 +3,7 @@ import path from 'node:path';
 import { sanitize, type ProgressData } from '../shared/progress.js';
 import type { Course } from '../shared/courses.js';
 import type { CertificateRecord } from '../shared/certificates.js';
+import type { DueRecord } from '../shared/due.js';
 import type { LearnEvent } from '../shared/insights.js';
 import { seedCourses } from './seed.js';
 
@@ -55,6 +56,12 @@ export interface Store {
   useResetToken(hash: string, now: number): Promise<string | null>;
   /** Removes every reset link of this person (after a reset, every other link stops working). */
   dropResetTokens(userId: string): Promise<void>;
+  /** Sets due dates, one row per person and course, replacing any earlier date for that pair. */
+  putDue(list: DueRecord[]): Promise<void>;
+  listDue(filter?: { userIds?: string[]; courseId?: string }): Promise<DueRecord[]>;
+  deleteDue(userId: string, courseId: string): Promise<void>;
+  /** Records that a reminder went out for this exact date. False when it was already recorded (or the date changed). Atomic. */
+  markReminded(userId: string, courseId: string, due: string, key: string): Promise<boolean>;
   listInvites(): Promise<InviteRecord[]>;
   getInvite(email: string): Promise<InviteRecord | null>;
   putInvite(i: InviteRecord): Promise<void>;
@@ -172,6 +179,15 @@ async function createPgStore(url: string): Promise<Store> {
     CREATE INDEX IF NOT EXISTS academy_events_user_at ON academy_events (user_id, at);
     ALTER TABLE academy_users ADD COLUMN IF NOT EXISTS failed_logins INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE academy_users ADD COLUMN IF NOT EXISTS locked_until BIGINT;
+    CREATE TABLE IF NOT EXISTS academy_due (
+      user_id TEXT NOT NULL REFERENCES academy_users(id) ON DELETE CASCADE,
+      course_id TEXT NOT NULL,
+      due TEXT NOT NULL,
+      set_by TEXT REFERENCES academy_users(id) ON DELETE SET NULL,
+      set_at BIGINT NOT NULL,
+      reminded TEXT[] NOT NULL DEFAULT '{}',
+      PRIMARY KEY (user_id, course_id)
+    );
     CREATE TABLE IF NOT EXISTS academy_reset_tokens (
       hash TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES academy_users(id) ON DELETE CASCADE,
@@ -237,6 +253,26 @@ async function createPgStore(url: string): Promise<Store> {
       return r.rows[0]?.user_id ?? null;
     },
     async dropResetTokens(userId) { await pool.query('DELETE FROM academy_reset_tokens WHERE user_id = $1', [userId]); },
+    async putDue(list) {
+      for (const d of list) {
+        await pool.query(
+          `INSERT INTO academy_due (user_id, course_id, due, set_by, set_at, reminded) VALUES ($1,$2,$3,$4,$5,$6)
+           ON CONFLICT (user_id, course_id) DO UPDATE SET due = EXCLUDED.due, set_by = EXCLUDED.set_by, set_at = EXCLUDED.set_at, reminded = EXCLUDED.reminded`,
+          [d.userId, d.courseId, d.due, d.setBy, d.setAt, d.reminded]);
+      }
+    },
+    async listDue(filter) {
+      const where: string[] = []; const args: unknown[] = [];
+      if (filter?.userIds) { args.push(filter.userIds); where.push(`user_id = ANY($${args.length})`); }
+      if (filter?.courseId) { args.push(filter.courseId); where.push(`course_id = $${args.length}`); }
+      const r = await pool.query(`SELECT * FROM academy_due${where.length ? ' WHERE ' + where.join(' AND ') : ''} ORDER BY due, user_id`, args);
+      return r.rows.map((x: any): DueRecord => ({ userId: x.user_id, courseId: x.course_id, due: x.due, setBy: x.set_by ?? null, setAt: Number(x.set_at), reminded: x.reminded ?? [] }));
+    },
+    async deleteDue(userId, courseId) { await pool.query('DELETE FROM academy_due WHERE user_id = $1 AND course_id = $2', [userId, courseId]); },
+    async markReminded(userId, courseId, due, key) {
+      const r = await pool.query('UPDATE academy_due SET reminded = array_append(reminded, $4) WHERE user_id = $1 AND course_id = $2 AND due = $3 AND NOT ($4 = ANY(reminded)) RETURNING 1', [userId, courseId, due, key]);
+      return r.rowCount === 1;
+    },
     async listInvites() { return (await pool.query('SELECT * FROM academy_invites ORDER BY at DESC')).rows.map(invite); },
     async getInvite(email) { const r = await pool.query('SELECT * FROM academy_invites WHERE email = $1', [email]); return r.rows[0] ? invite(r.rows[0]) : null; },
     async putInvite(i) {
@@ -312,13 +348,14 @@ async function createPgStore(url: string): Promise<Store> {
 
 /* ---------------- JSON file (local development only; disks on Render free and Vercel are ephemeral) ---------------- */
 async function createFileStore(file: string): Promise<Store> {
-  interface Db { resetTokens: ResetTokenRecord[]; users: UserRecord[]; progress: Record<string, ProgressRecord>; notifications: NotificationRecord[]; invites: InviteRecord[]; activity: ActivityRecord[]; courses: Course[]; certificates: CertificateRecord[]; events: LearnEvent[] }
-  let db: Db = { resetTokens: [], users: [], progress: {}, notifications: [], invites: [], activity: [], courses: [], certificates: [], events: [] };
+  interface Db { due: DueRecord[]; resetTokens: ResetTokenRecord[]; users: UserRecord[]; progress: Record<string, ProgressRecord>; notifications: NotificationRecord[]; invites: InviteRecord[]; activity: ActivityRecord[]; courses: Course[]; certificates: CertificateRecord[]; events: LearnEvent[] }
+  let db: Db = { due: [], resetTokens: [], users: [], progress: {}, notifications: [], invites: [], activity: [], courses: [], certificates: [], events: [] };
   try { db = JSON.parse(await fs.readFile(file, 'utf8')); } catch { /* new file */ }
   if (!Array.isArray(db.courses)) db.courses = [];
   if (!Array.isArray(db.certificates)) db.certificates = [];
   if (!Array.isArray(db.events)) db.events = [];
   if (!Array.isArray(db.resetTokens)) db.resetTokens = [];
+  if (!Array.isArray(db.due)) db.due = [];
   if (!Array.isArray(db.notifications)) db.notifications = [];
   if (!Array.isArray(db.invites)) db.invites = [];
   if (!Array.isArray(db.activity)) db.activity = [];
@@ -367,6 +404,22 @@ async function createFileStore(file: string): Promise<Store> {
       return t.userId;
     },
     async dropResetTokens(userId) { db.resetTokens = db.resetTokens.filter((t) => t.userId !== userId); await persist(); },
+    async putDue(list) {
+      for (const d of list) db.due = [...db.due.filter((x) => !(x.userId === d.userId && x.courseId === d.courseId)), { ...d, reminded: [...d.reminded] }];
+      await persist();
+    },
+    async listDue(filter) {
+      const ids = filter?.userIds ? new Set(filter.userIds) : null;
+      return db.due.filter((d) => (!ids || ids.has(d.userId)) && (!filter?.courseId || d.courseId === filter.courseId))
+        .sort((a, b) => a.due.localeCompare(b.due) || a.userId.localeCompare(b.userId)).map((d) => ({ ...d, reminded: [...d.reminded] }));
+    },
+    async deleteDue(userId, courseId) { db.due = db.due.filter((d) => !(d.userId === userId && d.courseId === courseId)); await persist(); },
+    async markReminded(userId, courseId, due, key) {
+      const d = db.due.find((x) => x.userId === userId && x.courseId === courseId && x.due === due);
+      if (!d || d.reminded.includes(key)) return false;
+      d.reminded.push(key); await persist();
+      return true;
+    },
     async listInvites() { return [...db.invites].sort((a, b) => b.at - a.at); },
     async getInvite(email) { return db.invites.find((i) => i.email === email) ?? null; },
     async putInvite(i) { db.invites = [...db.invites.filter((x) => x.email !== i.email), i]; await persist(); },

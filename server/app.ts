@@ -8,6 +8,7 @@ import { DAY1_ASSIGNMENT, earnedMilestones, levelPct, reachedLevel } from '../sh
 import { keepServerQuizzes, mergeProgress, sanitize, type ProgressData } from '../shared/progress.js';
 import { COURSE_STATUSES, FDE_COURSE, forLearner, publishProblem, slugify, validateCourseInput, type Course, type CourseStatus } from '../shared/courses.js';
 import { finalTitle, gradeFinal, nextFinal } from '../shared/fdeFinal.js';
+import { dueProblem, longDay, stageOf, type DueRecord, type Stage } from '../shared/due.js';
 import { final as fdeFinal } from '../src/content/final.js';
 import { defaultMailer, emailConfigured, layout, type Mailer } from './email.js';
 import { googleConfigured, newPkce, randomToken, realGoogle, type GoogleClient } from './google.js';
@@ -705,6 +706,139 @@ export function createApp(opts: { google?: GoogleClient; mailer?: Mailer } = {})
     }
     res.json({ score: g.score, total: g.total, pct: g.pct, passMark: fdeFinal.passMark, passed: g.passed, modules: g.modules, results: g.results, final: data.final });
   }));
+
+  // ---- Course due dates ----
+  // Admins set dates for a person, a manager's team or everyone; managers for their own direct reports only.
+  // A team or everyone becomes one row per person at that moment.
+  const courseLink = (c: Course) => (c.id === FDE_COURSE.id ? '#/fde' : `#/courses/${c.slug}`);
+  const courseName = (c: Course) => (c.id === FDE_COURSE.id ? 'the FDE Program' : c.title);
+  const findCourse = async (id: unknown): Promise<Course | null> => {
+    if (id === FDE_COURSE.id) return FDE_COURSE;
+    return typeof id === 'string' ? (await (await getStore()).getCourse(id)) : null;
+  };
+  /** Finished, so no more reminders: the FDE final passed, or every lesson done and the quiz passed. */
+  const doneWith = (c: Course, data: ProgressData | undefined) =>
+    c.id === FDE_COURSE.id ? !!data?.final?.passed : completion(c, data?.courses[c.id]).complete;
+
+  app.post('/api/due', requireUser, requireRole('admin', 'manager'), wrap(async (req, res) => {
+    const me = req.me!, role = req.role!;
+    const store = await getStore();
+    const c = await findCourse(req.body?.courseId);
+    if (!c || (c.id !== FDE_COURSE.id && c.status !== 'published')) return res.status(400).json({ error: 'Pick a published course' });
+    const due = req.body?.due ?? null;
+    const today = utcDay(Date.now());
+    if (due !== null) { const p = dueProblem(due, today); if (p) return res.status(400).json({ error: p }); }
+    const t = req.body?.target ?? {};
+    const rows = (await store.listAll()).filter((r) => !r.user.disabled);
+    let people: UserRecord[] = [];
+    let what = '';
+    if (t.kind === 'user' && typeof t.id === 'string') {
+      const r = rows.find((x) => x.user.id === t.id);
+      if (!r) return res.status(404).json({ error: 'Person not found' });
+      if (role === 'manager' && r.user.managerId !== me.id) return res.status(403).json({ error: 'Managers set due dates for their own direct reports only' });
+      people = [r.user]; what = r.user.name;
+    } else if (t.kind === 'team' && typeof t.managerId === 'string') {
+      if (role === 'manager' && t.managerId !== me.id) return res.status(403).json({ error: 'Managers set due dates for their own team only' });
+      const mgr = rows.find((x) => x.user.id === t.managerId);
+      if (!mgr) return res.status(404).json({ error: 'Manager not found' });
+      people = rows.filter((x) => x.user.managerId === t.managerId).map((x) => x.user);
+      what = `the team of ${mgr.user.name}`;
+    } else if (t.kind === 'all') {
+      if (role !== 'admin') return res.status(403).json({ error: 'Only admins set a due date for everyone' });
+      people = rows.filter((x) => roleOf(x.user) !== 'admin').map((x) => x.user);
+      what = 'every learner and manager';
+    } else return res.status(400).json({ error: 'Choose a person, a team or everyone' });
+    if (!people.length) return res.status(400).json({ error: 'Nobody to set a date for: this team has no members yet' });
+
+    const had = new Map((await store.listDue({ courseId: c.id, userIds: people.map((u) => u.id) })).map((d) => [d.userId, d]));
+    const at = Date.now();
+    if (due === null) {
+      const gone = people.filter((u) => had.has(u.id));
+      for (const u of gone) await store.deleteDue(u.id, c.id);
+      await notify(gone.map((u) => ({ userId: u.id, text: `${me.name} removed the due date for ${courseName(c)}.`, link: courseLink(c) })));
+      if (gone.length) await logActivity(me.id, `${me.name} removed the due date of ${c.title} for ${what} (${gone.length} ${gone.length === 1 ? 'person' : 'people'})`);
+      return res.json({ ok: true, count: gone.length });
+    }
+    // The same date again keeps the reminders already sent; a new date starts them over.
+    const list: DueRecord[] = people.map((u) => ({ userId: u.id, courseId: c.id, due, setBy: me.id, setAt: at, reminded: had.get(u.id)?.due === due ? had.get(u.id)!.reminded : [] }));
+    await store.putDue(list);
+    const changed = people.filter((u) => had.get(u.id)?.due !== due);
+    await notify(changed.map((u) => ({ userId: u.id, text: `${me.name} set a due date: finish ${courseName(c)} by ${longDay(due)}.`, link: courseLink(c) })));
+    await logActivity(me.id, `${me.name} set the due date of ${c.title} to ${due} for ${what} (${people.length} ${people.length === 1 ? 'person' : 'people'})`);
+    res.json({ ok: true, count: people.length });
+  }));
+
+  // The signed-in person's own due dates.
+  app.get('/api/due/mine', requireUser, wrap(async (req, res) => {
+    const store = await getStore();
+    const rows = await store.listDue({ userIds: [req.userId!] });
+    const data = (await store.getProgress(req.userId!))?.data;
+    const out = [];
+    for (const d of rows) {
+      const c = await findCourse(d.courseId);
+      if (!c) continue;
+      out.push({ courseId: c.id, slug: c.slug, title: c.title, due: d.due, done: doneWith(c, data) });
+    }
+    res.json({ due: out });
+  }));
+
+  // Due dates an admin (everyone) or a manager (direct reports) can see, with who has finished.
+  app.get('/api/due', requireUser, requireRole('admin', 'manager'), wrap(async (req, res) => {
+    const store = await getStore();
+    const rows = await store.listAll();
+    const mine = req.role === 'manager' ? rows.filter((r) => r.user.managerId === req.userId) : rows;
+    const byId = new Map(rows.map((r) => [r.user.id, r]));
+    const list = await store.listDue({ userIds: mine.map((r) => r.user.id), courseId: typeof req.query.courseId === 'string' ? req.query.courseId : undefined });
+    const courses = new Map<string, Course | null>();
+    const out = [];
+    for (const d of list) {
+      if (!courses.has(d.courseId)) courses.set(d.courseId, await findCourse(d.courseId));
+      const c = courses.get(d.courseId), r = byId.get(d.userId);
+      if (!c || !r) continue;
+      out.push({ userId: d.userId, name: r.user.name, email: r.user.email, courseId: c.id, courseTitle: c.title, due: d.due, done: doneWith(c, r.progress?.data), setBy: d.setBy ? byId.get(d.setBy)?.user.name ?? null : null });
+    }
+    res.json({ due: out, today: utcDay(Date.now()) });
+  }));
+
+  // Reminders: 7 days before, 1 day before and once overdue, each sent once (recorded before it goes out, so two
+  // sweeps at the same time cannot both send it). Finished courses and disabled people get none.
+  const REMIND: Record<Stage, (title: string, day: string, today: string) => string> = {
+    d7: (t, day) => `Reminder: ${t} is due on ${longDay(day)}, within a week.`,
+    d1: (t, day, today) => `Reminder: ${t} is due ${day === today ? 'today' : 'tomorrow'}, ${longDay(day)}.`,
+    over: (t, day) => `${t} was due on ${longDay(day)} and is not finished yet.`,
+  };
+  async function dueSweep(now = Date.now()): Promise<number> {
+    const store = await getStore();
+    const rows = await store.listDue();
+    if (!rows.length) return 0;
+    const today = utcDay(now);
+    const people = new Map((await store.listAll()).map((r) => [r.user.id, r]));
+    const courses = new Map<string, Course | null>();
+    const base = (process.env.APP_URL || '').replace(/\/$/, '');
+    let sent = 0;
+    for (const d of rows) {
+      const r = people.get(d.userId);
+      if (!r || r.user.disabled) continue;
+      if (!courses.has(d.courseId)) courses.set(d.courseId, await findCourse(d.courseId));
+      const c = courses.get(d.courseId);
+      if (!c || (c.id !== FDE_COURSE.id && c.status !== 'published') || doneWith(c, r.progress?.data)) continue;
+      const stage = stageOf(d.due, today);
+      if (!stage || d.reminded.includes(stage)) continue;
+      if (!(await store.markReminded(d.userId, d.courseId, d.due, stage))) continue;
+      sent++;
+      const title = c.id === FDE_COURSE.id ? 'The FDE Program' : c.title;
+      const text = REMIND[stage](title, d.due, today);
+      await notify([{ userId: r.user.id, text, link: courseLink(c) }]);
+      if (stage === 'over' && r.user.managerId) await notify([{ userId: r.user.managerId, text: `${r.user.name}, who reports to you, has not finished ${courseName(c)}, due on ${longDay(d.due)}.`, link: '#/' }]);
+      mail(r.user.email, stage === 'over' ? `Overdue: ${title}` : `Due soon: ${title}`, {
+        heading: stage === 'over' ? `${title} is overdue` : `${title} is due soon`,
+        lines: [text, 'Pick up where you left off. Your progress is saved to your account.'],
+        ...(base ? { button: { label: 'Open the course', url: `${base}/${courseLink(c)}` } } : {}),
+      });
+    }
+    return sent;
+  }
+  app.locals.dueSweep = dueSweep;
 
   // Admin authoring. The FDE course is built in and cannot be changed here.
   const uniqueSlug = async (title: string) => {
