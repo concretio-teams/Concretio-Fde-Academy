@@ -1,5 +1,4 @@
 import { memo, useState } from 'react';
-import { syncLabel } from '../pages/Login';
 import { roleOf, useAuth } from '../lib/auth';
 import { href } from '../lib/router';
 import { PAGES } from '../lib/search';
@@ -8,6 +7,7 @@ import { actions, streak, useProgress } from '../lib/store';
 import { Icon, type IconName } from '../ui/icons';
 import { modKey, setSearchOpen } from './SearchPalette';
 import { TreeButton } from './Tree';
+import { ProfileMenu } from './ProfileMenu';
 
 const BASE = import.meta.env.BASE_URL;
 export const LOGO_FULL = `${BASE}brand/concretio-logo-white.webp`;
@@ -130,10 +130,7 @@ function SidebarView({ active, open, collapsed, onToggleCollapsed, onHelp }: Pro
           <div className="sp-bar" role="progressbar" aria-valuenow={o.pct} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${o.pct}%` }} /></div>
         </div>
         {auth.status === 'user' && auth.user ? (
-          <a className="account" href="#/login" title={`${auth.user.email}: ${syncLabel(auth)}`}>
-            <span className="avatar">{(auth.user.name || auth.user.email)[0].toUpperCase()}</span>
-            <span className="lbl"><b>{auth.user.name}</b><small className={auth.sync === 'error' ? 'warnText' : ''}>{syncLabel(auth)}</small></span>
-          </a>
+          <ProfileMenu onHelp={onHelp} />
         ) : (
           <a className="account" href="#/login" title="Sign in to save progress across devices">
             <span className="avatar"><Icon name="login" size={16} /></span>
