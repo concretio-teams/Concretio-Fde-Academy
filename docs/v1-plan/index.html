@@ -409,7 +409,19 @@ footer{padding:20px max(5vw,16px) 40px;color:var(--mut);font-size:14px;border-to
     {id:'IN3-T558',name:'8. Learner insights: my insights, team view, org view and CSV',st:'review',pr:'medium',s:'18 Dec',e:'21 Dec',o:'Rajnish Kumar',ph:2,
      d:'More insight tracking for learners, managers and admins. Built 4 Dec on branch feat/insights (commit bc96e98), not merged: learning events with a 30 second heartbeat that stops when the tab is hidden, Insights page with Me, My team and Organisation views, course funnel and CSV export. Also fixed: managers were sent the options learners picked in FDE quizzes. 28 new API checks (216 in all).',
      ok:[0,1,2,3],
-     ac:['Every number on the three views matches a seeded set of test events','A manager sees only direct reports in the UI and in the API','Managers never see a learner\'s quiz answers','The heartbeat stops when the tab is hidden','Cut first if the plan slips: team and org views']}
+     ac:['Every number on the three views matches a seeded set of test events','A manager sees only direct reports in the UI and in the API','Managers never see a learner\'s quiz answers','The heartbeat stops when the tab is hidden','Cut first if the plan slips: team and org views']},
+    {id:'IN3-T559',name:'9. Account security: reset email, lockout, admin reset, emergency recovery',st:'review',pr:'high',s:'4 Dec',e:'4 Dec',o:'Rajnish Kumar',ph:2,
+     d:'Built 4 Dec on branch feat/account-security (commit e692fd1), not merged. Forgot password sends a one-time link by Resend (1 hour; 24 hours when an admin sends it). 5 wrong passwords lock a learner or manager for 4 hours. Admins unlock and send reset links from Members and roles. npm run admin:recover restores an admin from the server. A new password signs out every other session. Needs a verified Resend domain plus RESEND_API_KEY, EMAIL_FROM and APP_URL on Fly.',
+     ok:[0,1,2,3,4],
+     ac:['A reset link works once, expires, and never shows whether an email exists','The 5th wrong password locks a learner or manager for 4 hours; admins are not locked','An admin can send a reset link to a learner or manager, never to an admin','Unlock and a reset end the lock early','The recovery command makes an account an active admin and is not reachable from the web']},
+    {id:'IN3-T560',name:'10. Bell notifications for every role',st:'review',pr:'medium',s:'4 Dec',e:'4 Dec',o:'Rajnish Kumar',ph:2,
+     d:'Built 4 Dec on branch feat/notify-roles (commit 5ec374d), not merged. Welcome notes by role; managers hear about a locked report; other admins hear about admin rights, admin accounts, archived courses and revoked certificates; learners hear when a certificate is ready or a started course is archived.',
+     ok:[0,1,2],
+     ac:['Every role gets notes meant for it and none meant for another role','The admin who made a change is not told about it','A notification never carries the person id']},
+    {id:'IN3-T561',name:'11. Course due dates and reminders',st:'review',pr:'medium',s:'8 Dec',e:'9 Dec',o:'Rajnish Kumar',ph:2,
+     d:'Built 4 Dec on branch feat/due-dates (commit 03aaa7c), not merged. Due dates page (#/due): admins set a date for a person, a team or everyone; managers for their direct reports. The badge shows on the learner course card. Reminders by bell and email 7 days before, 1 day before and once when overdue; the manager is told too. The server checks hourly. 33 new API checks (313 in all).',
+     ok:[0,1,2,3],
+     ac:['A manager cannot set a date for someone outside their team','Finishing the course stops further reminders','Running the sweep twice sends nothing twice','Works in Postgres and the file store']}
   ];
   const KEY='v1-ticket-ticks';
   let ticks={};try{ticks=JSON.parse(localStorage.getItem(KEY)||'{}')||{}}catch(e){ticks={}}
