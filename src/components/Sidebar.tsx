@@ -36,6 +36,7 @@ function linksFor(role: Role, active: string, sub?: string): { home: Link[]; man
   if (role === 'admin') manage.push({ to: '#/team', label: 'Teams', icon: 'users', title: 'Every team: attention list and progress by course', on: active === 'team' });
   if (role !== 'learner') manage.push({ to: '#/admin', label: 'FDE detail', icon: 'chart', title: role === 'admin' ? 'FDE Program progress of every learner' : 'FDE Program progress of your direct reports', on: active === 'admin' });
   if (role === 'admin') {
+    manage.push({ to: '#/build', label: 'Course builder', icon: 'layers', title: 'Create, edit, publish and archive courses', on: active === 'build' });
     manage.push({ to: '#/users', label: 'Members and roles', icon: 'pencil', title: 'Members, roles, invites and teams', on: active === 'users' });
     manage.push({ to: '#/activity', label: 'Activity log', icon: 'list', title: 'Who changed what', on: active === 'activity' });
   }

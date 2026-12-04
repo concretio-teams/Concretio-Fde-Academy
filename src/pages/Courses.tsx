@@ -29,8 +29,13 @@ function Problem({ error, what }: { error: string; what: string }) {
 
 /** Published courses for the menu. Loaded once per page load and shared by every caller. */
 let menuCourses: Promise<CourseCard[]> | null = null;
+const menuSubs = new Set<() => void>();
+/** Call after a course is published, archived or renamed, so the menu shows the change without a refresh. */
+export function refreshMenuCourses() { menuCourses = null; menuSubs.forEach((f) => f()); }
 export function useMenuCourses(enabled: boolean): CourseCard[] {
   const [list, setList] = useState<CourseCard[]>([]);
+  const [tick, setTick] = useState(0);
+  useEffect(() => { const f = () => setTick((t) => t + 1); menuSubs.add(f); return () => { menuSubs.delete(f); }; }, []);
   useEffect(() => {
     if (!enabled) return;
     menuCourses ??= fetch('/api/courses', { credentials: 'same-origin' })
@@ -40,7 +45,7 @@ export function useMenuCourses(enabled: boolean): CourseCard[] {
     let live = true;
     void menuCourses.then((l) => live && setList(l));
     return () => { live = false; };
-  }, [enabled]);
+  }, [enabled, tick]);
   return list;
 }
 
@@ -174,6 +179,7 @@ function Crumbs({ c, here }: { c: Course; here?: string }) {
 
 function CourseHome({ c }: { c: Course }) {
   const p = useProgress();
+  const admin = roleOf(useAuth().user) === 'admin';
   const cp = p.courses[c.id];
   const body = c.body!;
   const ids = body.lessons.map((l) => l.id);
@@ -183,6 +189,7 @@ function CourseHome({ c }: { c: Course }) {
     <div className="stack">
       <Crumbs c={c} />
       <PageHead kicker={c.status === 'published' ? 'Course' : STATUS_LABEL[c.status]} title={c.title}>{c.summary}</PageHead>
+      {admin && <div className="row"><LinkButton size="sm" href={href('build', c.slug)}><Icon name="pencil" size={15} />Edit course</LinkButton></div>}
       {c.status === 'archived' && <div className="card notice">This course is archived. You can still read it, but the quiz is closed.</div>}
       {c.status === 'draft' && <div className="card notice">Draft: only admins can see this course.</div>}
       <div className="card stack">

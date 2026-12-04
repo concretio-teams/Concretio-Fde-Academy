@@ -12,6 +12,7 @@ import { AdminPage } from './pages/Admin';
 import { UsersPage } from './pages/Users';
 import { ActivityPage } from './pages/Activity';
 import { CatalogPage, CoursePage, ProfilePage } from './pages/Courses';
+import { CourseBuilderPage } from './pages/CourseBuilder';
 import { AdminHome, TeamPage } from './pages/Dashboards';
 import { NotificationBell } from './components/Notifications';
 import { isFdeRoute } from './lib/fde';
@@ -134,6 +135,7 @@ export function App() {
   else if (a === 'courses' && b) page = <CoursePage key={b} slug={b} part={c} sub={route[3]} />;
   else if (a === 'courses') page = <CatalogPage />;
   else if (a === 'profile') page = <ProfilePage />;
+  else if (a === 'build') page = <CourseBuilderPage key={b ?? ''} slug={b} />;
   else page = <PageHead title="Page not found"><a href={href()}>Back to Home</a></PageHead>;
 
   // The highlight follows the click immediately; the page below catches up without blocking it.

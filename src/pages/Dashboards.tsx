@@ -280,7 +280,7 @@ export function AdminHome() {
     { n: managersNoTeam.length, text: `manager${managersNoTeam.length === 1 ? ' has' : 's have'} nobody reporting to them`, href: '#/users' },
     { n: stalled, text: `${stalled === 1 ? 'person' : 'people'} stalled for ${STALL_DAYS}+ days`, href: '#/team', tone: 'warn' as const },
     { n: m.neverActive, text: `member${m.neverActive === 1 ? ' has' : 's have'} never opened a course`, href: '#/team' },
-    { n: drafts.length, text: `draft course${drafts.length === 1 ? '' : 's'} not published`, href: '#/courses' },
+    { n: drafts.length, text: `draft course${drafts.length === 1 ? '' : 's'} not published`, href: '#/build' },
   ].filter((a) => a.n > 0);
 
   // FDE Program row, worked out from the cohort.
@@ -329,7 +329,7 @@ export function AdminHome() {
         </Panel>
       </div>
 
-      <Panel title="Course health" action={<a className="small" href="#/courses">All courses</a>}>
+      <Panel title="Course health" action={<a className="small" href="#/build">Course builder</a>}>
         <div className="matrixwrap">
           <table className="matrix health">
             <thead><tr><th>Course</th><th>Learners</th><th>Completed</th><th>Avg quiz score</th><th>Quiz pass rate</th></tr></thead>

@@ -278,6 +278,43 @@ try {
   check('a browser cannot forge a quiz pass', put?.courses?.[bare?.id]?.quiz === null, JSON.stringify(put?.courses?.[bare?.id]));
   check('archiving removes it from the catalog but keeps the link', (await boss.call('PATCH', `/api/admin/courses/${course?.id}/status`, { status: 'archived' })).s === 200 && !(await slugs(pw)).includes('security-basics') && (await pw.call('GET', '/api/courses/security-basics')).s === 200);
   check('an archived course takes no new quiz attempts', (await pw.call('POST', '/api/courses/security-basics/quiz', { answers: [1, 1] })).s === 404);
+
+  // ---- IN3-T554: the course builder, end to end as the editor uses it ----
+  const writes = async (c: Client) => [
+    (await c.call('POST', '/api/admin/courses', draftBody)).s,
+    (await c.call('PUT', `/api/admin/courses/${course?.id}`, draftBody)).s,
+    (await c.call('PATCH', `/api/admin/courses/${course?.id}/status`, { status: 'published' })).s,
+  ];
+  check('IN3-T554: a manager gets 403 on every course write', (await writes(lea)).every((s) => s === 403), JSON.stringify(await writes(lea)));
+  check('IN3-T554: a learner gets 403 on every course write', (await writes(pw)).every((s) => s === 403), JSON.stringify(await writes(pw)));
+  const noAnswer = await boss.call('POST', '/api/admin/courses', { ...draftBody, body: { ...draftBody.body, quiz: [{ q: 'Pick one', options: ['a', 'b'], answer: -1 }] } });
+  check('IN3-T554: a question with no right answer is refused with a clear message', noAnswer.s === 400 && noAnswer.j?.error === 'Question 1 needs one correct answer', JSON.stringify(noAnswer.j));
+  const blankTitle = await boss.call('POST', '/api/admin/courses', { ...draftBody, title: '   ' });
+  check('IN3-T554: an empty title is refused with a clear message', blankTitle.s === 400 && /^Title must be/.test(blankTitle.j?.error ?? ''), JSON.stringify(blankTitle.j));
+  const blankOpt = await boss.call('POST', '/api/admin/courses', { ...draftBody, body: { ...draftBody.body, quiz: [{ q: 'Pick one', options: ['a', ''], answer: 0 }] } });
+  check('IN3-T554: an empty option is refused', blankOpt.s === 400 && /filled in options/.test(blankOpt.j?.error ?? ''));
+  const built = {
+    title: 'Expense policy', summary: 'How to claim travel and equipment.',
+    body: {
+      lessons: [{ id: 'claims', title: 'What you can claim', body: '## Travel\n- trains\n- hotels' }, { id: 'how', title: 'How to claim', body: 'Use [the portal](https://example.com).\n\n```\nsubmit receipt\n```' }, { id: 'limits', title: 'Limits', body: 'Ask your manager first.' }],
+      quiz: [1, 2, 3, 4, 5].map((n) => ({ id: `q${n}`, q: `Question ${n}`, options: ['Right', 'Wrong', 'Also wrong'], answer: 0 })), passMark: 80,
+    },
+  };
+  const made = (await boss.call('POST', '/api/admin/courses', built)).j?.course;
+  check('IN3-T554: admin saves a draft with 3 lessons and a 5 question quiz', made?.status === 'draft' && made?.body?.lessons?.length === 3 && made?.body?.quiz?.length === 5 && made?.body?.passMark === 80);
+  check('IN3-T554: lesson and question ids from the editor are kept', made?.body?.lessons?.map((l: { id: string }) => l.id).join() === 'claims,how,limits' && made?.body?.quiz?.[0]?.id === 'q1');
+  check('IN3-T554: the draft is not in the learner catalog yet', !(await slugs(pw)).includes('expense-policy'));
+  await boss.call('PATCH', `/api/admin/courses/${made?.id}/status`, { status: 'published' });
+  check('IN3-T554: once published, a learner sees it on the next load', (await slugs(pw)).includes('expense-policy'));
+  // The learner finishes the first lesson; then the admin reorders lessons, edits a question and adds a lesson.
+  const mine = (await pw.call('GET', '/api/progress')).j?.data;
+  await pw.call('PUT', '/api/progress', { data: { ...mine, courses: { ...mine.courses, [made?.id]: { lessons: { claims: 1234 }, quiz: null } } } });
+  const reordered = { ...built, body: { ...built.body, lessons: [built.body.lessons[2], built.body.lessons[0], built.body.lessons[1], { title: 'New rules', body: 'From January.' }], quiz: built.body.quiz.map((q, i) => (i === 0 ? { ...q, q: 'Question 1, reworded' } : q)) } };
+  const edited = (await boss.call('PUT', `/api/admin/courses/${made?.id}`, reordered)).j?.course;
+  check('IN3-T554: editing a published course keeps it published with the new order', edited?.status === 'published' && edited?.body?.lessons?.map((l: { id: string }) => l.id).slice(0, 3).join() === 'limits,claims,how' && edited?.body?.lessons?.length === 4);
+  check('IN3-T554: editing a published course does not wipe learner progress', (await pw.call('GET', '/api/progress')).j?.data?.courses?.[made?.id]?.lessons?.claims === 1234);
+  check('IN3-T554: a published course cannot be emptied of lessons', (await boss.call('PUT', `/api/admin/courses/${made?.id}`, { ...built, body: { ...built.body, lessons: [] } })).s === 400);
+  check('IN3-T554: the learner can pass the edited quiz', (await pw.call('POST', '/api/courses/expense-policy/quiz', { answers: [0, 0, 0, 0, 0] })).j?.passed === true);
   // ---- profile ----
   const ivyProf = (await inv.call('GET', '/api/profile')).j;
   check('the profile shows role and manager name, no secrets', ivyProf?.user?.role === 'manager' && ivyProf?.manager?.name === 'Lea Learner' && ivyProf?.signIn === 'password' && !JSON.stringify(ivyProf).includes('$2a$'), JSON.stringify(ivyProf));

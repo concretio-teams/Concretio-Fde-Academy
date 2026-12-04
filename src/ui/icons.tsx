@@ -25,6 +25,12 @@ const PATHS: Record<string, string> = {
   mail: 'M4 6h16v12H4z M4 7l8 6 8-6',
   more: 'M6 12h.01 M12 12h.01 M18 12h.01',
   chevronDown: 'M6 9l6 6 6-6',
+  plus: 'M12 5v14 M5 12h14',
+  up: 'M6 15l6-6 6 6',
+  down: 'M6 9l6 6 6-6',
+  x: 'M6 6l12 12 M18 6L6 18',
+  trash: 'M4 7h16 M9 7V4.5h6V7 M6.5 7l1 13h9l1-13 M10 11v5 M14 11v5',
+  layers: 'M12 4l8 4-8 4-8-4z M4 12l8 4 8-4 M4 16l8 4 8-4',
   users: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M3 20a6 6 0 0 1 12 0 M16 4.5a3.5 3.5 0 0 1 0 6.5 M18 14.5a6 6 0 0 1 3 5.5',
 };
 

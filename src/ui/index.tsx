@@ -119,7 +119,8 @@ export function ConceptDrawer() {
 }
 
 /* ---------- rich text renderer ---------- */
-const TOKEN = /(\*\*[^*]+\*\*|`[^`]+`|\[\[[^\]]+\]\])/g;
+const TOKEN = /(\*\*[^*]+\*\*|`[^`]+`|\[\[[^\]]+\]\]|\[[^\]\n]+\]\((?:https?:\/\/|#\/)[^)\s]+\))/g;
+const LINK = /^\[([^\]\n]+)\]\(((?:https?:\/\/|#\/)[^)\s]+)\)$/;
 
 function Inline({ s }: { s: string }) {
   const parts = s.split(TOKEN).filter((x) => x !== '');
@@ -127,6 +128,11 @@ function Inline({ s }: { s: string }) {
     <>
       {parts.map((p, i) => {
         if (p.startsWith('**') && p.endsWith('**') && p.length > 4) return <strong key={i}>{p.slice(2, -2)}</strong>;
+        // [text](https://...) or [text](#/route). Only web and in-app links, so lesson text can never run script.
+        const link = LINK.exec(p);
+        if (link) return link[2]!.startsWith('#/')
+          ? <a key={i} href={link[2]}>{link[1]}</a>
+          : <a key={i} href={link[2]} target="_blank" rel="noopener noreferrer">{link[1]}</a>;
         if (p.startsWith('`') && p.endsWith('`') && p.length > 2) return <code key={i}>{p.slice(1, -1)}</code>;
         if (p.startsWith('[[') && p.endsWith(']]')) {
           const [id, label] = p.slice(2, -2).split('|');
@@ -143,6 +149,17 @@ function Inline({ s }: { s: string }) {
 
 export function Rich({ md }: { md: string }) {
   const out: ReactNode[] = [];
+  // Fenced code blocks (``` on its own line) are kept whole; the text around them is read as below.
+  const parts = md.trim().split(/^```[^\n]*$/m);
+  if (parts.length > 2) {
+    return (
+      <div className="rich">
+        {parts.map((seg, i) => (i % 2 === 1 && i < parts.length - 1
+          ? <pre key={i} className="rich-code"><code>{seg.replace(/^\n|\n$/g, '')}</code></pre>
+          : seg.trim() && <Rich key={i} md={i % 2 === 1 ? '```' + seg : seg} />))}
+      </div>
+    );
+  }
   const ul = /^\s*-\s+/, ol = /^\s*\d+\.\s+/;
   for (const para of md.trim().split(/\n\s*\n/)) {
     const lines = para.split('\n');
