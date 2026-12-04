@@ -15,8 +15,14 @@ export type SfLevel = 'associate' | 'fde' | 'senior';
 export interface SfItemState { done: boolean; u: number }
 /** Answers to the first sign-in questions. They only shape recommendations; nothing is ever locked. */
 export interface Profile { goal: Goal | null; time: TimeBudget | null; done: boolean; at: number; sf: SfLevel | null; all: boolean /* show everything, including content hidden for this learner */; share: boolean /* opt in to appear on the program wall */ }
+/** Result of a course quiz. Graded by the server only: a browser can never write it (see keepServerQuizzes). */
+export interface CourseQuizResult { best: number; total: number; passed: boolean; at: number; attempts: number }
+/** Progress in one admin-made course. lessons maps a lesson id to when it was first marked done. */
+export interface CourseProgress { lessons: Record<string, number>; quiz: CourseQuizResult | null }
 export interface ProgressData {
   theme: 'light' | 'dark';
+  /** Admin-made courses, by course id. The FDE Academy keeps using the fields below, unchanged. */
+  courses: Record<string, CourseProgress>;
   track: Track | null; // starting level picked on the Start page
   profile: Profile;
   sf: Record<string, SfItemState>; // Salesforce FDE program items, by id
@@ -34,7 +40,7 @@ export interface ProgressData {
 }
 
 export const emptyProgress = (theme: 'light' | 'dark' = 'light'): ProgressData => ({
-  theme, track: null, profile: { goal: null, time: null, done: false, at: 0, sf: null, all: false, share: false }, sf: {}, lessonsViewed: {}, lessonsManual: {}, quiz: {}, exercises: {}, assignments: {},
+  theme, courses: {}, track: null, profile: { goal: null, time: null, done: false, at: 0, sf: null, all: false, share: false }, sf: {}, lessonsViewed: {}, lessonsManual: {}, quiz: {}, exercises: {}, assignments: {},
   final: null, sfFinal: null, finalPractical: {}, finalPracticalAt: {}, days: [], history: [],
 });
 
@@ -64,6 +70,43 @@ function sanitizeSf(v: unknown): Record<string, SfItemState> {
   return out;
 }
 
+const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+const ID = /^[\w-]{1,40}$/;
+
+function sanitizeCourseQuiz(v: unknown): CourseQuizResult | null {
+  if (!isObj(v) || !num(v.best) || !num(v.total) || !num(v.at) || !num(v.attempts) || typeof v.passed !== 'boolean') return null;
+  return { best: v.best, total: v.total, passed: v.passed, at: v.at, attempts: v.attempts };
+}
+
+function sanitizeCourses(v: unknown): Record<string, CourseProgress> {
+  const out: Record<string, CourseProgress> = {};
+  if (!isObj(v)) return out;
+  for (const id of Object.keys(v).filter((k) => ID.test(k)).slice(0, 200)) {
+    const c = v[id];
+    if (!isObj(c)) continue;
+    const lessons: Record<string, number> = {};
+    if (isObj(c.lessons)) for (const l of Object.keys(c.lessons).filter((k) => ID.test(k)).slice(0, 100)) if (num(c.lessons[l])) lessons[l] = c.lessons[l];
+    out[id] = { lessons, quiz: sanitizeCourseQuiz(c.quiz) };
+  }
+  return out;
+}
+
+function mergeCourseQuiz(a: CourseQuizResult | null, b: CourseQuizResult | null): CourseQuizResult | null {
+  if (!a || !b) return a ?? b;
+  const better = a.passed !== b.passed ? (a.passed ? a : b) : a.best / (a.total || 1) >= b.best / (b.total || 1) ? a : b;
+  return { ...better, passed: a.passed || b.passed, attempts: Math.max(a.attempts, b.attempts), at: Math.max(a.at, b.at) };
+}
+
+/**
+ * Course quiz results come from the server's grading only. Before merging what a browser sent, put back the
+ * stored results, so a hand-edited request cannot mark a quiz as passed.
+ */
+export function keepServerQuizzes(incoming: ProgressData, stored: ProgressData | null): ProgressData {
+  const courses: Record<string, CourseProgress> = {};
+  for (const [id, c] of Object.entries(incoming.courses)) courses[id] = { ...c, quiz: stored?.courses[id]?.quiz ?? null };
+  return { ...incoming, courses };
+}
+
 /** Defensive normaliser: never trust stored or incoming data. */
 export function sanitize(input: unknown): ProgressData {
   const base = emptyProgress();
@@ -71,6 +114,7 @@ export function sanitize(input: unknown): ProgressData {
   const rec = (v: unknown) => (isObj(v) ? v : {});
   return {
     theme: input.theme === 'dark' ? 'dark' : 'light',
+    courses: sanitizeCourses(input.courses),
     track: input.track === 'new' || input.track === 'some' || input.track === 'pro' ? input.track : null,
     profile: sanitizeProfile(input.profile),
     sf: sanitizeSf(input.sf),
@@ -113,6 +157,13 @@ export function isForeignLocal(owner: string | null, userId: string, local: Prog
 export function mergeProgress(a: ProgressData, b: ProgressData): ProgressData {
   const out = emptyProgress(a.theme);
   out.track = a.track ?? b.track;
+  for (const id of new Set([...Object.keys(a.courses ?? {}), ...Object.keys(b.courses ?? {})])) {
+    const x = a.courses?.[id], y = b.courses?.[id];
+    const lessons: Record<string, number> = {};
+    for (const l of new Set([...Object.keys(x?.lessons ?? {}), ...Object.keys(y?.lessons ?? {})]))
+      lessons[l] = Math.min(x?.lessons[l] ?? Infinity, y?.lessons[l] ?? Infinity); // first time done wins
+    out.courses[id] = { lessons, quiz: mergeCourseQuiz(x?.quiz ?? null, y?.quiz ?? null) };
+  }
   // The most recently saved answers win, so changing them on one device carries to the others.
   out.profile = a.profile.done && (!b.profile.done || a.profile.at >= b.profile.at) ? a.profile : b.profile;
   for (const k of new Set([...Object.keys(a.sf ?? {}), ...Object.keys(b.sf ?? {})])) {

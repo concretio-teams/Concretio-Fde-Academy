@@ -234,6 +234,49 @@ try {
 
   check('role writes need JSON', (await fetch(base + `/api/admin/users/${leaId}/role`, { method: 'PATCH', headers: { 'Content-Type': 'text/plain', Cookie: boss.cookie }, body: 'role=admin' })).status === 415);
 
+  // ---- courses as data (FDE is built-in course 1) ----
+  const slugs = async (c: Client) => ((await c.call('GET', '/api/courses')).j?.courses ?? []).map((x: { slug: string }) => x.slug);
+  check('the catalog starts with the built-in FDE course', JSON.stringify(await slugs(pw)) === '["fde"]');
+  check('the FDE course opens by slug', (await pw.call('GET', '/api/courses/fde')).j?.course?.builtin === true);
+  const draftBody = { title: 'Security basics', summary: 'Short course', body: { lessons: [{ title: 'Passwords', body: 'Use a manager.' }, { title: 'Phishing', body: 'Check the sender.' }], quiz: [{ q: 'Reuse passwords?', options: ['Yes', 'No'], answer: 1 }, { q: 'Click unknown links?', options: ['Yes', 'No', 'Maybe'], answer: 1 }], passMark: 50 } };
+  check('a learner cannot create a course', (await pw.call('POST', '/api/admin/courses', draftBody)).s === 403);
+  check('a manager cannot create a course', (await lea.call('POST', '/api/admin/courses', draftBody)).s === 403);
+  check('a course needs a title', (await boss.call('POST', '/api/admin/courses', { ...draftBody, title: 'x' })).s === 400);
+  check('a quiz answer must be one of the options', (await boss.call('POST', '/api/admin/courses', { ...draftBody, body: { ...draftBody.body, quiz: [{ q: 'Q', options: ['a', 'b'], answer: 5 }] } })).s === 400);
+  const created = await boss.call('POST', '/api/admin/courses', draftBody);
+  const course = created.j?.course;
+  check('admin creates a draft course', created.s === 201 && course?.status === 'draft' && course?.slug === 'security-basics' && course?.body?.lessons?.length === 2, JSON.stringify(created.j));
+  check('the same title gets its own link', (await boss.call('POST', '/api/admin/courses', { ...draftBody, body: { lessons: [], quiz: [] } })).j?.course?.slug === 'security-basics-2');
+  check('a draft is hidden from learners', !(await slugs(pw)).includes('security-basics') && (await pw.call('GET', '/api/courses/security-basics')).s === 404);
+  check('admins see drafts in the catalog', (await slugs(boss)).includes('security-basics-2'));
+  check('the FDE course cannot be edited or archived', (await boss.call('PUT', '/api/admin/courses/fde', draftBody)).s === 409 && (await boss.call('PATCH', '/api/admin/courses/fde/status', { status: 'archived' })).s === 409);
+  const bare = (await boss.call('GET', '/api/courses/security-basics-2')).j?.course;
+  check('a course with no lessons cannot be published', (await boss.call('PATCH', `/api/admin/courses/${bare?.id}/status`, { status: 'published' })).s === 400);
+  check('a learner cannot publish', (await pw.call('PATCH', `/api/admin/courses/${course?.id}/status`, { status: 'published' })).s === 403);
+  check('admin publishes the course', (await boss.call('PATCH', `/api/admin/courses/${course?.id}/status`, { status: 'published' })).j?.course?.publishedAt > 0);
+  check('everyone hears about a new course', (await pw.call('GET', '/api/notifications')).j?.notifications?.some((x: { text: string }) => x.text === 'New course: Security basics'));
+  const seen = (await pw.call('GET', '/api/courses/security-basics')).j?.course;
+  check('a learner reads the course without the answers', seen?.body?.lessons?.length === 2 && seen.body.quiz.every((q: { answer: number }) => q.answer === -1));
+  const lessonIds: string[] = seen?.body?.lessons?.map((l: { id: string }) => l.id) ?? [];
+  check('an edit keeps lesson ids, so progress survives', (await boss.call('PUT', `/api/admin/courses/${course?.id}`, { ...draftBody, title: 'Security basics 2025', body: { ...course.body, lessons: [...course.body.lessons, { title: 'Wifi', body: 'Use the VPN.' }] } })).j?.course?.body?.lessons?.slice(0, 2).map((l: { id: string }) => l.id).join() === lessonIds.join());
+  check('a rename keeps the link', (await pw.call('GET', '/api/courses/security-basics')).j?.course?.title === 'Security basics 2025');
+  check('a quiz needs one answer per question', (await pw.call('POST', '/api/courses/security-basics/quiz', { answers: [1] })).s === 400);
+  const fail = await pw.call('POST', '/api/courses/security-basics/quiz', { answers: [0, 0] });
+  check('the server grades a failed attempt', fail.j?.score === 0 && fail.j?.passed === false && fail.j?.results?.join() === 'false,false', JSON.stringify(fail.j));
+  const pass = await pw.call('POST', '/api/courses/security-basics/quiz', { answers: [1, 1] });
+  check('the server grades a pass and saves it', pass.j?.score === 2 && pass.j?.passed === true && pass.j?.progress?.quiz?.attempts === 2);
+  const after = (await pw.call('GET', '/api/progress')).j?.data;
+  check('the quiz result is in the learner progress', after?.courses?.[course?.id]?.quiz?.passed === true);
+  // A browser marks a lesson done, and also tries to forge a pass on a quiz it never took.
+  const forged = { ...after, courses: { ...after.courses, [course?.id]: { lessons: { [lessonIds[0]!]: 1000 }, quiz: after.courses[course?.id].quiz }, [bare?.id]: { lessons: {}, quiz: { best: 9, total: 9, passed: true, at: 1, attempts: 1 } } } };
+  const put = (await pw.call('PUT', '/api/progress', { data: forged })).j?.data;
+  check('lesson progress from the browser is saved', put?.courses?.[course?.id]?.lessons?.[lessonIds[0]!] === 1000 && put?.courses?.[course?.id]?.quiz?.passed === true);
+  check('a browser cannot forge a quiz pass', put?.courses?.[bare?.id]?.quiz === null, JSON.stringify(put?.courses?.[bare?.id]));
+  check('archiving removes it from the catalog but keeps the link', (await boss.call('PATCH', `/api/admin/courses/${course?.id}/status`, { status: 'archived' })).s === 200 && !(await slugs(pw)).includes('security-basics') && (await pw.call('GET', '/api/courses/security-basics')).s === 200);
+  check('an archived course takes no new quiz attempts', (await pw.call('POST', '/api/courses/security-basics/quiz', { answers: [1, 1] })).s === 404);
+  const clog = ((await boss.call('GET', '/api/admin/activity')).j?.activity ?? []).map((a: { text: string }) => a.text).join(' | ');
+  check('the log records course create, edit, publish and archive', ['created the course Security basics', 'edited the course Security basics 2025', 'published the course Security basics', 'archived the course'].every((t) => clog.includes(t)), clog);
+
   // ---- stale progress in a browser must not leak into another account ----
   const done = (): ProgressData => ({ ...emptyProgress('light'), profile: { ...emptyProgress('light').profile, done: true } });
   const fresh = emptyProgress('light');

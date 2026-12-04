@@ -3,7 +3,8 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import jwt from 'jsonwebtoken';
 import { randomUUID } from 'node:crypto';
 import { DAY1_ASSIGNMENT, earnedMilestones, levelPct, reachedLevel } from '../shared/milestones.js';
-import { mergeProgress, sanitize } from '../shared/progress.js';
+import { keepServerQuizzes, mergeProgress, sanitize } from '../shared/progress.js';
+import { COURSE_STATUSES, FDE_COURSE, forLearner, publishProblem, slugify, validateCourseInput, type Course, type CourseStatus } from '../shared/courses.js';
 import { googleConfigured, newPkce, randomToken, realGoogle, type GoogleClient } from './google.js';
 import { getStore, isRole, type Role, type UserRecord } from './store.js';
 
@@ -160,6 +161,8 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
+  // A full course (50 lessons of up to 20,000 characters) is larger than any progress record.
+  app.use('/api/admin/courses', express.json({ limit: '2mb' }));
   app.use(express.json({ limit: '512kb' }));
   app.use('/api', (_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
   app.use('/api', sameOrigin);
@@ -268,8 +271,8 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
   // The server merges the incoming progress with what it has, so two devices never overwrite each other.
   app.put('/api/progress', requireUser, wrap(async (req, res) => {
     const store = await getStore();
-    const incoming = sanitize(req.body?.data);
     const existing = await store.getProgress(req.userId!);
+    const incoming = keepServerQuizzes(sanitize(req.body?.data), existing?.data ?? null);
     const merged = existing ? mergeProgress(existing.data, incoming) : incoming;
     const updatedAt = await store.saveProgress(req.userId!, merged);
     res.json({ data: merged, updatedAt });
@@ -395,6 +398,116 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
       await logActivity(req.me!.id, mgrName ? `${req.me!.name} set ${target.name} to report to ${mgrName}` : `${req.me!.name} removed the manager of ${target.name}`);
     }
     res.json({ user: publicUser({ ...target, managerId: raw }) });
+  }));
+
+  /* ---------------- Courses. FDE Academy is built in (course 1); the rest are made by admins ---------------- */
+  // Catalog card: never the lesson text or the quiz, just enough to list the course.
+  const card = (c: Course) => ({
+    id: c.id, slug: c.slug, title: c.title, summary: c.summary, status: c.status, builtin: !!c.builtin,
+    lessons: c.body?.lessons.length ?? null, questions: c.body?.quiz.length ?? null, updatedAt: c.updatedAt, publishedAt: c.publishedAt,
+  });
+  const isAdmin = async (req: AuthedRequest) => { const me = await (await getStore()).findById(req.userId!); return !!me && roleOf(me) === 'admin'; };
+
+  // Learners and managers see published courses; admins also see drafts and archived ones.
+  app.get('/api/courses', requireUser, wrap(async (req, res) => {
+    const admin = await isAdmin(req);
+    const list = (await (await getStore()).listCourses()).filter((c) => admin || c.status === 'published');
+    res.json({ courses: [FDE_COURSE, ...list].map(card) });
+  }));
+
+  // One course with its lessons. Drafts are admins only. Archived courses stay readable by link for people who
+  // started them, but leave the catalog. Learners never receive the right answers.
+  app.get('/api/courses/:slug', requireUser, wrap(async (req, res) => {
+    if (req.params.slug === FDE_COURSE.slug) return res.json({ course: FDE_COURSE });
+    const c = await (await getStore()).getCourseBySlug(req.params.slug);
+    const admin = await isAdmin(req);
+    if (!c || (c.status === 'draft' && !admin)) return res.status(404).json({ error: 'Course not found' });
+    res.json({ course: admin ? c : forLearner(c) });
+  }));
+
+  // Grades a course quiz on the server and saves the result in the learner's progress.
+  app.post('/api/courses/:slug/quiz', requireUser, wrap(async (req, res) => {
+    const store = await getStore();
+    const c = await store.getCourseBySlug(req.params.slug);
+    if (!c || c.status !== 'published' || !c.body) return res.status(404).json({ error: 'Course not found' });
+    const quiz = c.body.quiz;
+    if (!quiz.length) return res.status(400).json({ error: 'This course has no quiz' });
+    if (limited(`quiz:${req.userId}`, 30, 60_000)) return res.status(429).json({ error: 'Too many attempts. Wait a minute and try again.' });
+    const answers = req.body?.answers;
+    if (!Array.isArray(answers) || answers.length !== quiz.length || !answers.every((a) => Number.isInteger(a))) return res.status(400).json({ error: `Send one answer for each of the ${quiz.length} questions` });
+    const results = quiz.map((q, i) => answers[i] === q.answer);
+    const score = results.filter(Boolean).length;
+    const passed = (score / quiz.length) * 100 >= c.body.passMark;
+    const rec = await store.getProgress(req.userId!);
+    const data = rec?.data ?? sanitize(null);
+    const prev = data.courses[c.id] ?? { lessons: {}, quiz: null };
+    const old = prev.quiz;
+    const better = !old || (passed && !old.passed) || (passed === old.passed && score / quiz.length >= old.best / (old.total || 1));
+    const at = Date.now();
+    data.courses[c.id] = { ...prev, quiz: { best: better ? score : old!.best, total: better ? quiz.length : old!.total, passed: passed || !!old?.passed, at, attempts: (old?.attempts ?? 0) + 1 } };
+    await store.saveProgress(req.userId!, data);
+    if (passed && !old?.passed) {
+      const me = await store.findById(req.userId!);
+      if (me?.managerId) await notify([{ userId: me.managerId, text: `${me.name} passed the quiz of ${c.title} (${score} of ${quiz.length}).`, link: '#/admin' }]);
+    }
+    res.json({ score, total: quiz.length, passMark: c.body.passMark, passed, results, progress: data.courses[c.id] });
+  }));
+
+  // Admin authoring. The FDE course is built in and cannot be changed here.
+  const uniqueSlug = async (title: string) => {
+    const store = await getStore();
+    const base = slugify(title) || 'course';
+    for (let n = 1; ; n++) {
+      const s = n === 1 ? base : `${base}-${n}`;
+      if (s !== FDE_COURSE.slug && !(await store.getCourseBySlug(s))) return s;
+    }
+  };
+  const shortId = () => randomUUID().slice(0, 8);
+
+  app.post('/api/admin/courses', requireUser, requireRole('admin'), wrap(async (req, res) => {
+    const v = validateCourseInput(req.body, shortId);
+    if (!v.ok) return res.status(400).json({ error: v.error });
+    const now = Date.now();
+    const c: Course = { id: randomUUID(), slug: await uniqueSlug(v.value.title), ...v.value, status: 'draft', createdBy: req.me!.id, createdAt: now, updatedAt: now, publishedAt: null };
+    await (await getStore()).putCourse(c);
+    await logActivity(req.me!.id, `${req.me!.name} created the course ${c.title} (draft)`);
+    res.status(201).json({ course: c });
+  }));
+
+  // Saves new content. The link (slug) never changes, so shared links keep working after a rename.
+  app.put('/api/admin/courses/:id', requireUser, requireRole('admin'), wrap(async (req, res) => {
+    if (req.params.id === FDE_COURSE.id) return res.status(409).json({ error: 'The FDE Academy course is built in and cannot be edited here' });
+    const store = await getStore();
+    const c = await store.getCourse(req.params.id);
+    if (!c) return res.status(404).json({ error: 'Course not found' });
+    const v = validateCourseInput(req.body, shortId);
+    if (!v.ok) return res.status(400).json({ error: v.error });
+    const next: Course = { ...c, ...v.value, updatedAt: Date.now() };
+    if (next.status === 'published') { const p = publishProblem(next); if (p) return res.status(400).json({ error: `${p}. A published course must keep at least one lesson.` }); }
+    await store.putCourse(next);
+    await logActivity(req.me!.id, `${req.me!.name} edited the course ${next.title}`);
+    res.json({ course: next });
+  }));
+
+  app.patch('/api/admin/courses/:id/status', requireUser, requireRole('admin'), wrap(async (req, res) => {
+    const status = req.body?.status as CourseStatus;
+    if (!COURSE_STATUSES.includes(status)) return res.status(400).json({ error: 'Status must be draft, published or archived' });
+    if (req.params.id === FDE_COURSE.id) return res.status(409).json({ error: 'The FDE Academy course is always published' });
+    const store = await getStore();
+    const c = await store.getCourse(req.params.id);
+    if (!c) return res.status(404).json({ error: 'Course not found' });
+    if (c.status === status) return res.json({ course: c });
+    if (status === 'published') { const p = publishProblem(c); if (p) return res.status(400).json({ error: p }); }
+    const first = status === 'published' && c.publishedAt === null;
+    const next: Course = { ...c, status, updatedAt: Date.now(), publishedAt: first ? Date.now() : c.publishedAt };
+    await store.putCourse(next);
+    const verb = { draft: 'moved back to draft', published: 'published', archived: 'archived' }[status];
+    await logActivity(req.me!.id, `${req.me!.name} ${verb} the course ${c.title}`);
+    if (first) {
+      const rows = await store.listAll();
+      await notify(rows.filter((r) => r.user.id !== req.me!.id && !r.user.disabled).map((r) => ({ userId: r.user.id, text: `New course: ${c.title}`, link: `#/courses/${c.slug}` })));
+    }
+    res.json({ course: next });
   }));
 
   // The program wall: only learners who opted in, and only a name, their level and their milestones. Never an email or any other progress.

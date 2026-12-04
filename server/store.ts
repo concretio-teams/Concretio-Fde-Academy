@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { sanitize, type ProgressData } from '../shared/progress.js';
+import type { Course } from '../shared/courses.js';
 
 export const ROLES = ['admin', 'manager', 'learner'] as const;
 export type Role = (typeof ROLES)[number];
@@ -40,6 +41,12 @@ export interface Store {
   deleteInvite(email: string): Promise<void>;
   addActivity(a: ActivityRecord): Promise<void>;
   listActivity(limit: number): Promise<ActivityRecord[]>;
+  /** Courses made by admins (the built-in FDE course is not stored). */
+  listCourses(): Promise<Course[]>;
+  getCourse(id: string): Promise<Course | null>;
+  getCourseBySlug(slug: string): Promise<Course | null>;
+  /** Inserts or replaces the course with this id. */
+  putCourse(c: Course): Promise<void>;
 }
 
 /* ---------------- Postgres (production: Neon, Vercel Postgres, Render Postgres, any DATABASE_URL) ---------------- */
@@ -99,7 +106,23 @@ async function createPgStore(url: string): Promise<Store> {
       text TEXT NOT NULL,
       at BIGINT NOT NULL
     );
-    CREATE INDEX IF NOT EXISTS academy_activity_at ON academy_activity (at DESC);`);
+    CREATE INDEX IF NOT EXISTS academy_activity_at ON academy_activity (at DESC);
+    CREATE TABLE IF NOT EXISTS academy_courses (
+      id TEXT PRIMARY KEY,
+      slug TEXT UNIQUE NOT NULL,
+      title TEXT NOT NULL,
+      summary TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'draft',
+      body JSONB NOT NULL,
+      created_by TEXT REFERENCES academy_users(id) ON DELETE SET NULL,
+      created_at BIGINT NOT NULL,
+      updated_at BIGINT NOT NULL,
+      published_at BIGINT
+    );`);
+  const course = (r: any): Course => ({
+    id: r.id, slug: r.slug, title: r.title, summary: r.summary ?? '', status: r.status, body: r.body,
+    createdBy: r.created_by ?? null, createdAt: Number(r.created_at), updatedAt: Number(r.updated_at), publishedAt: r.published_at == null ? null : Number(r.published_at),
+  });
   const invite = (r: any): InviteRecord => ({ email: r.email, role: isRole(r.role) ? r.role : 'learner', managerId: r.manager_id ?? null, invitedBy: r.invited_by ?? null, at: Number(r.at) });
   const note = (r: any): NotificationRecord => ({ id: r.id, userId: r.user_id, text: r.text, link: r.link ?? null, at: Number(r.at), read: !!r.read });
   const row = (r: any): UserRecord => ({
@@ -142,6 +165,16 @@ async function createPgStore(url: string): Promise<Store> {
       const r = await pool.query('SELECT * FROM academy_activity ORDER BY at DESC LIMIT $1', [limit]);
       return r.rows.map((x: any) => ({ id: x.id, actorId: x.actor_id ?? null, text: x.text, at: Number(x.at) }));
     },
+    async listCourses() { return (await pool.query('SELECT * FROM academy_courses ORDER BY created_at')).rows.map(course); },
+    async getCourse(id) { const r = await pool.query('SELECT * FROM academy_courses WHERE id = $1', [id]); return r.rows[0] ? course(r.rows[0]) : null; },
+    async getCourseBySlug(slug) { const r = await pool.query('SELECT * FROM academy_courses WHERE slug = $1', [slug]); return r.rows[0] ? course(r.rows[0]) : null; },
+    async putCourse(c) {
+      await pool.query(
+        `INSERT INTO academy_courses (id, slug, title, summary, status, body, created_by, created_at, updated_at, published_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+         ON CONFLICT (id) DO UPDATE SET slug = EXCLUDED.slug, title = EXCLUDED.title, summary = EXCLUDED.summary, status = EXCLUDED.status, body = EXCLUDED.body,
+           updated_at = EXCLUDED.updated_at, published_at = EXCLUDED.published_at`,
+        [c.id, c.slug, c.title, c.summary, c.status, JSON.stringify(c.body), c.createdBy, c.createdAt, c.updatedAt, c.publishedAt]);
+    },
     async getProgress(userId) {
       const r = await pool.query('SELECT data, updated_at FROM academy_progress WHERE user_id = $1', [userId]);
       return r.rows[0] ? { data: sanitize(r.rows[0].data), updatedAt: Number(r.rows[0].updated_at) } : null;
@@ -164,9 +197,10 @@ async function createPgStore(url: string): Promise<Store> {
 
 /* ---------------- JSON file (local development only; disks on Render free and Vercel are ephemeral) ---------------- */
 async function createFileStore(file: string): Promise<Store> {
-  interface Db { users: UserRecord[]; progress: Record<string, ProgressRecord>; notifications: NotificationRecord[]; invites: InviteRecord[]; activity: ActivityRecord[] }
-  let db: Db = { users: [], progress: {}, notifications: [], invites: [], activity: [] };
+  interface Db { users: UserRecord[]; progress: Record<string, ProgressRecord>; notifications: NotificationRecord[]; invites: InviteRecord[]; activity: ActivityRecord[]; courses: Course[] }
+  let db: Db = { users: [], progress: {}, notifications: [], invites: [], activity: [], courses: [] };
   try { db = JSON.parse(await fs.readFile(file, 'utf8')); } catch { /* new file */ }
+  if (!Array.isArray(db.courses)) db.courses = [];
   if (!Array.isArray(db.notifications)) db.notifications = [];
   if (!Array.isArray(db.invites)) db.invites = [];
   if (!Array.isArray(db.activity)) db.activity = [];
@@ -202,6 +236,11 @@ async function createFileStore(file: string): Promise<Store> {
     async deleteInvite(email) { db.invites = db.invites.filter((x) => x.email !== email); await persist(); },
     async addActivity(a) { db.activity.push(a); await persist(); },
     async listActivity(limit) { return [...db.activity].sort((a, b) => b.at - a.at).slice(0, limit); },
+    // Copies in and out, so a caller changing a course object cannot change the stored one by accident.
+    async listCourses() { return [...db.courses].sort((a, b) => a.createdAt - b.createdAt).map((c) => structuredClone(c)); },
+    async getCourse(id) { const c = db.courses.find((x) => x.id === id); return c ? structuredClone(c) : null; },
+    async getCourseBySlug(slug) { const c = db.courses.find((x) => x.slug === slug); return c ? structuredClone(c) : null; },
+    async putCourse(c) { db.courses = [...db.courses.filter((x) => x.id !== c.id), structuredClone(c)]; await persist(); },
     async getProgress(userId) { const p = db.progress[userId]; return p ? { data: sanitize(p.data), updatedAt: p.updatedAt } : null; },
     async saveProgress(userId, data) { const now = Date.now(); db.progress[userId] = { data, updatedAt: now }; await persist(); return now; },
     async listAll() { return db.users.map((user) => { const p = db.progress[user.id]; return { user, progress: p ? { data: sanitize(p.data), updatedAt: p.updatedAt } : null }; }); },
