@@ -121,6 +121,19 @@ footer{padding:20px max(5vw,16px) 40px;color:var(--mut);font-size:14px;border-to
 }
 .tk-meta{display:none}
 .tk-ok{font-style:normal;font-size:12px;font-weight:600;color:#1a7f4b;background:#e3f5ec;border-radius:10px;padding:1px 8px;margin-left:6px;white-space:nowrap}
+.wd{border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin:16px 0 4px;background:linear-gradient(135deg,rgba(245,186,47,.10),transparent 60%)}
+.wd-head small,.wd-stats small{display:block;color:var(--mut);font-size:13px}
+.wd-head b{display:block;font:700 20px "Inter Tight",sans-serif;margin:2px 0 4px}
+.wd-head span{color:var(--mut);font-size:14px}
+.wd-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-top:14px}
+.wd-stats div{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.wd-stats b{font:700 22px "Inter Tight",sans-serif}
+.wd-log{margin-top:12px}.wd-log summary{cursor:pointer;font-weight:600}
+.wd-log ol{list-style:none;padding:0;margin:10px 0;display:grid;gap:6px}
+.wd-log li{display:grid;grid-template-columns:52px 1fr;gap:8px;font-size:14px}
+.wd-log time{color:var(--mut);font-variant-numeric:tabular-nums}
+.wd-log p{color:var(--mut);font-size:13px;margin:6px 0 0}
+.tk-x{display:block;font-size:11px;font-weight:600;color:light-dark(#8a5a00,#f5ba2f)}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -248,9 +261,37 @@ footer{padding:20px max(5vw,16px) 40px;color:var(--mut);font-size:14px;border-to
     <div class="tk-top">
       <div>
         <h1 style="font-size:clamp(28px,3.6vw,40px)">Tickets: Learning Platform v1</h1>
-        <p class="lead" style="margin:0">Zoho Projects, InHouse project, General task list. Tick a ticket or an acceptance criterion as it is done.</p>
+        <p class="lead" style="margin:0">Zoho Projects, InHouse project, General task list. Tick a ticket or an acceptance criterion as it is done. EXTRA tickets record work added on 4 Dec beyond the original plan; they are not in Zoho.</p>
       </div>
       <button class="tk-reset" id="tk-reset" type="button">Reset my ticks</button>
+    </div>
+    <div class="wd" aria-label="Work done">
+      <div class="wd-head">
+        <div><small>Work done</small><b>Rajnish Kumar, Thu 4 Dec 2026</b><span>Built with Claude Code. Phase 1 dev work planned to start Mon 7 Dec was built ahead of schedule; QA review is still to run.</span></div>
+      </div>
+      <div class="wd-stats">
+        <div><b>12</b><small>commits on 4 branches</small></div>
+        <div><b>36</b><small>files changed</small></div>
+        <div><b>+3,393</b><small>lines added, 394 removed</small></div>
+        <div><b>46 to 154</b><small>API checks, all passing</small></div>
+        <div><b>~7 h</b><small>11:34 to 18:33, first plan commit to last code commit</small></div>
+      </div>
+      <details class="wd-log"><summary>Timeline of the day</summary>
+        <ol>
+          <li><time>11:34</time>v1 plan and timeline published, then reworked: main only, RBAC from scratch, FDE as one course</li>
+          <li><time>15:55</time>RBAC from scratch: admin, manager, learner with server checks (IN3-T551)</li>
+          <li><time>16:33</time>Members and roles page, notifications for every user</li>
+          <li><time>16:47</time>Invites, account status, activity log</li>
+          <li><time>16:58</time>Profile menu; sidebar opens on hover and locks with the arrow</li>
+          <li><time>17:17</time>Tickets view added to this page</li>
+          <li><time>17:22</time>Courses as data, FDE as course 1, server graded quizzes (IN3-T552)</li>
+          <li><time>17:43</time>Catalog, course pages, quiz and profile page (IN3-T553)</li>
+          <li><time>17:56</time>Renamed to Concretio Academy; FDE Program and Onboarding as courses</li>
+          <li><time>18:13</time>Admin role from the app; admin overview API; local demo data</li>
+          <li><time>18:33</time>Persona homes and dashboards; UI redesign for both themes and phone</li>
+        </ol>
+        <p>Planned effort for this scope: roles 3 dev days, courses and catalog 6 dev days. Not merged to main yet. Branches: feat/rbac-roles, feat/courses-data, feat/course-catalog, feat/persona-ui-redesign.</p>
+      </details>
     </div>
     <div class="tk-sum" id="tk-sum"></div>
     <div class="tk-filters">
@@ -315,14 +356,14 @@ footer{padding:20px max(5vw,16px) 40px;color:var(--mut);font-size:14px;border-to
     {id:'IN3-T550',parent:true,name:'Learning Platform v1: roles, admin courses, certificates, insights (deadline 24 Dec)',st:'open',pr:'high',s:'7 Dec',e:'24 Dec',o:'Rajnish Kumar',ph:0,
      d:'Turn the FDE Academy into a learning platform with roles and many courses. FDE becomes one course on it. Built from main only; RBAC built from scratch.',
      ac:['An employee can sign in, see Onboarding and FDE in the catalog, and complete a course','An admin publishes a new course with no code deploy','Each role sees only its own pages and data, enforced on the server','A certificate is issued on completion and verifies at a public link','Learner, manager and admin insights match seeded test data','Existing FDE lessons, quizzes, Salesforce path, cohort page and saved progress keep working','CI green: typecheck, build, test:api']},
-    {id:'IN3-T551',name:'1. RBAC from scratch: roles Admin, Manager, Learner with server checks',st:'review',pr:'high',s:'7 Dec',e:'8 Dec',o:'Unassigned',ph:1,
+    {id:'IN3-T551',name:'1. RBAC from scratch: roles Admin, Manager, Learner with server checks',st:'review',pr:'high',s:'7 Dec',e:'8 Dec',o:'Rajnish Kumar',ph:1,
      d:'Built on branch feat/rbac-roles, not merged. Also added: members and roles page with invites, account status, activity log, notifications and profile menu.',
      ac:['A new account is a learner','A learner gets 403 on every /api/admin route, even when calling the API directly','An admin can make someone a manager and assign reports; the manager sees only those reports','An admin cannot demote themselves or an ADMIN_EMAILS account','Changing a role takes effect on the next request with no sign out','Existing users, sessions and progress keep working after the migration','npm run typecheck and npm run test:api pass, with new role checks']},
-    {id:'IN3-T552',name:'2. Courses as data: courses table, FDE registered as course 1',st:'review',pr:'high',s:'9 Dec',e:'11 Dec',o:'Unassigned',ph:1,
+    {id:'IN3-T552',name:'2. Courses as data: courses table, FDE registered as course 1',st:'review',pr:'high',s:'9 Dec',e:'11 Dec',o:'Rajnish Kumar',ph:1,
      d:'The platform holds many courses. FDE content stays in code and is registered as course 1, so existing progress stays valid. Built on branch feat/courses-data (commit ae78c33), not merged. Server only, no screens yet. Also added: quizzes graded on the server so a pass cannot be faked, admin create, edit, publish and archive endpoints, activity log entries and a new course notification. Open: criterion 2 needs the QA before and after comparison.',
      ok:[0,2,3],
      ac:['GET /api/courses returns FDE plus any published admin course; drafts are visible to admins only','An existing learner\'s FDE progress is identical before and after','A learner cannot read a draft course by slug (404)','Typecheck and test:api pass with new course cases']},
-    {id:'IN3-T553',name:'3. Course catalog, course home, profile page and role based menu',st:'review',pr:'high',s:'8 Dec',e:'10 Dec',o:'Unassigned',ph:1,
+    {id:'IN3-T553',name:'3. Course catalog, course home, profile page and role based menu',st:'review',pr:'high',s:'8 Dec',e:'10 Dec',o:'Rajnish Kumar',ph:1,
      d:'After sign in, a person lands on a catalog of courses and opens FDE or Onboarding. The menu matches their role. Built on branch feat/course-catalog (commit 277152a), not merged: catalog, course home, lesson reader, server marked quiz, profile page, All courses in the menu. All 4 criteria checked in a browser as learner, manager and admin. To confirm: landing after sign in is still the FDE dashboard, not the catalog.',
      ok:[0,1,2,3],ok_by:'browser',
      ac:['A learner sees only published courses and no admin or team links','A manager sees My team; an admin sees all admin links','Opening FDE from the catalog lands on the existing FDE dashboard with progress intact','Pages work on a phone (360px wide) and in dark and light theme']},
@@ -338,6 +379,30 @@ footer{padding:20px max(5vw,16px) 40px;color:var(--mut);font-size:14px;border-to
     {id:'IN3-T557',name:'7. Certificate generation with public verify page',st:'open',pr:'medium',s:'16 Dec',e:'17 Dec',o:'Unassigned',ph:2,
      d:'A learner who completes a course gets a certificate anyone can verify.',
      ac:['Completing a course issues exactly one certificate; claiming twice returns the same one','Claiming without completion is refused','/verify/:id shows valid, revoked or not found, never email or scores','Only admins can revoke','Existing FDE and Salesforce certificates still work']},
+    {id:'EXTRA-1',x:true,name:'Admin tools: members, invites, account status, activity log, notifications, profile menu',st:'done',pr:'high',s:'4 Dec',e:'4 Dec',o:'Rajnish Kumar',ph:1,
+     d:'Added during RBAC from the reference screenshots. Commits 89fabbc, f035c17, aeffb40, 5524ed3, 976cc93 on feat/rbac-roles.',
+     ok:[0,1,2,3,4],ok_by:'done',
+     ac:['Members and roles page with tabs: Members, Pending invites, Teams, Roles','Invite by email with a role and manager, applied on first sign in','Disable and enable accounts; disabled people are shut out at once','Activity log of who changed what, and a notification panel for every user','Profile menu (profile, theme, shortcuts, switch account, sign out) and a sidebar that opens on hover and locks with the arrow']},
+    {id:'EXTRA-2',x:true,name:'Concretio Academy: generic platform with FDE Program and Onboarding as courses',st:'done',pr:'high',s:'4 Dec',e:'4 Dec',o:'Rajnish Kumar',ph:1,
+     d:'The app is now Concretio Academy, not FDE Academy. Commit 716695c on feat/course-catalog.',
+     ok:[0,1,2,3],ok_by:'done',
+     ac:['App renamed to Concretio Academy: title, menu, sign in page, certificates','Home lists every course; the FDE dashboard moves to #/fde','FDE setup questions are asked only when someone opens FDE, never to new joiners','Sample Onboarding course (5 lessons, 5 question quiz) added once, editable by admins']},
+    {id:'EXTRA-3',x:true,name:'Make anyone admin from the app: ADMIN_EMAILS only creates the first admins',st:'done',pr:'high',s:'4 Dec',e:'4 Dec',o:'Rajnish Kumar',ph:1,
+     d:'Before, people in ADMIN_EMAILS could never be demoted without a config change and restart. Commit 6749f24 on feat/persona-ui-redesign. Tested on the file store and on Postgres 16 in Docker.',
+     ok:[0,1,2],ok_by:'done',
+     ac:['Any role change, including for ADMIN_EMAILS people, is made from Members and roles and applies at once','No restart or config change is needed after the first sign in','Nobody can demote or disable themselves, so one admin always remains']},
+    {id:'EXTRA-4',x:true,name:'Persona homes: learner home, manager team dashboard, admin dashboard, Teams',st:'done',pr:'high',s:'4 Dec',e:'4 Dec',o:'Rajnish Kumar',ph:1,
+     d:'Each role lands on a home built for its pain points. New GET /api/admin/overview. Commit cd1f696 on feat/persona-ui-redesign.',
+     ok:[0,1,2,3],ok_by:'done',
+     ac:['Learner: continue card, then courses in progress, not started and completed','Manager: team numbers, needs attention with reasons, latest quiz results, progress by course','Admin: members, activity, course health, teams, and a needs your action list','Teams page and one page per team']},
+    {id:'EXTRA-5',x:true,name:'UI redesign: FDE course bar, one menu for every page, both themes, motion, phone',st:'done',pr:'high',s:'4 Dec',e:'4 Dec',o:'Rajnish Kumar',ph:1,
+     d:'Fixes the FDE clutter: the sidebar no longer floods when FDE opens. Commit c3ba878 on feat/persona-ui-redesign.',
+     ok:[0,1,2,3],ok_by:'done',
+     ac:['FDE gets its own top bar with progress, tree, next step and tabs','The sidebar is the same on every page and depends only on role','One set of colors for light and dark, with hard to read text fixed','Motion on pages and cards, off for people who ask for reduced motion; no overflow at 360px']},
+    {id:'EXTRA-6',x:true,name:'Local demo data: 20 people in 3 teams for testing dashboards',st:'done',pr:'medium',s:'4 Dec',e:'4 Dec',o:'Rajnish Kumar',ph:1,
+     d:'npm run seed:demo. Local and staging only; refuses production. Commit 6749f24.',
+     ok:[0,1,2],ok_by:'done',
+     ac:['1 admin, 3 managers, 16 learners with progress, quiz passes and fails, stalled people and pending invites','Running it again updates the same people and duplicates nothing','Refuses on production, on hosted platforms, or a remote database unless --allow-remote']},
     {id:'IN3-T558',name:'8. Learner insights: my insights, team view, org view and CSV',st:'open',pr:'medium',s:'18 Dec',e:'21 Dec',o:'Unassigned',ph:2,
      d:'More insight tracking for learners, managers and admins.',
      ac:['Every number on the three views matches a seeded set of test events','A manager sees only direct reports in the UI and in the API','Managers never see a learner\'s quiz answers','The heartbeat stops when the tab is hidden','Cut first if the plan slips: team and org views']}
@@ -360,7 +425,7 @@ footer{padding:20px max(5vw,16px) 40px;color:var(--mut);font-size:14px;border-to
       const st=status(t),x=open.has(t.id),a=acDone(t);
       const head='<div class="tk-row'+(t.parent?' parent':'')+(st==='done'?' done':'')+'" role="listitem" aria-expanded="'+x+'">'
         +'<label class="cb" title="Mark '+esc(t.id)+' done"><input type="checkbox" data-t="'+esc(t.id)+'"'+(ticks[t.id]?' checked':'')+' aria-label="'+esc(t.id)+' done"></label>'
-        +'<span class="tk-id">'+esc(t.id)+'</span>'
+        +'<span class="tk-id">'+esc(t.id)+(t.x?'<small class="tk-x">Added</small>':'')+'</span>'
         +'<button type="button" class="tk-name" data-x="'+esc(t.id)+'" aria-expanded="'+x+'"><svg class="chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span>'+esc(t.name)+'</span><em class="ac">'+a+'/'+t.ac.length+'</em></button>'
         +'<span class="tk-st"><span class="pill st-'+st+'">'+ST[st]+'</span></span>'
         +'<span class="tk-pr pr-'+t.pr+'">'+(t.pr[0].toUpperCase()+t.pr.slice(1))+'</span>'
@@ -369,7 +434,7 @@ footer{padding:20px max(5vw,16px) 40px;color:var(--mut);font-size:14px;border-to
         +'<span class="tk-meta">'+esc(t.id)+', '+esc(t.s)+' to '+esc(t.e)+', '+esc(t.o)+'</span>'
         +'</div>';
       const body=x?'<div class="tk-detail"><p>'+esc(t.d)+'</p><b style="font-size:14px">Acceptance criteria</b><ul class="tk-ac">'
-        +t.ac.map((c,i)=>'<li><label><input type="checkbox" data-a="'+esc(t.id+'#'+i)+'"'+(met(t,i)?' checked':'')+(t.ok&&t.ok.includes(i)?' disabled':'')+'><span>'+esc(c)+(t.ok&&t.ok.includes(i)?' <em class="tk-ok">'+(t.ok_by==='browser'?'Checked in browser':'Passed in test:api')+'</em>':'')+'</span></label></li>').join('')
+        +t.ac.map((c,i)=>'<li><label><input type="checkbox" data-a="'+esc(t.id+'#'+i)+'"'+(met(t,i)?' checked':'')+(t.ok&&t.ok.includes(i)?' disabled':'')+'><span>'+esc(c)+(t.ok&&t.ok.includes(i)?' <em class="tk-ok">'+(t.ok_by==='browser'?'Checked in browser':t.ok_by==='done'?'Delivered':'Passed in test:api')+'</em>':'')+'</span></label></li>').join('')
         +'</ul></div>':'';
       return head+body;
     }).join('')||'<p style="padding:16px;color:var(--mut)">No ticket matches these filters.</p>';
