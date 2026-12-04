@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FDE Academy v1 Plan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: navy header band, one centered column of cards, tables for every comparison.
+   Palette follows the Academy and the Campus mockup: navy, Concretio yellow, plain neutrals. Single theme by choice. */
+:root{
+  --bg:#f4f6fa; --surface:#ffffff; --soft:#eef1f7; --line:#dfe4ee;
+  --text:#0f172a; --muted:#566074; --navy:#0f172a; --yellow:#f5ba2f; --yellow-soft:#fdf3d6; --yellow-ink:#7a4f00;
+  --ok:#1d7f4e; --ok-soft:#e0f3e8; --bad:#b3261e; --bad-soft:#fbe4e2; --info:#1b6fc2; --info-soft:#e3eefa;
+  --font:Poppins,"Segoe UI",system-ui,sans-serif; --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font);font-size:15px;line-height:1.6}
+a{color:var(--info)}
+a:focus-visible,button:focus-visible{outline:3px solid var(--yellow);outline-offset:2px}
+h1,h2,h3{margin:0 0 .5rem;line-height:1.25;letter-spacing:-.01em;text-wrap:balance}
+h1{font-size:clamp(1.7rem,4vw,2.4rem)}
+h2{font-size:1.35rem}
+h3{font-size:1.02rem}
+p{margin:0 0 .7rem;max-width:72ch}
+ul{margin:.2rem 0 .8rem;padding-left:1.2rem}
+li{margin:.2rem 0}
+code{font-family:var(--mono);font-size:.82em;background:var(--soft);padding:1px 6px;border-radius:5px}
+
+header.top{background:var(--navy);color:#fff;padding:36px 0 30px}
+.wrap{max-width:1180px;margin:0 auto;padding:0 20px}
+.kicker{font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;color:var(--yellow);font-weight:600;margin-bottom:8px}
+header.top p{color:#cbd5e1;max-width:70ch}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-top:22px}
+.fact{border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:12px 14px;background:rgba(255,255,255,.04)}
+.fact small{display:block;color:#94a3b8;font-size:.68rem;letter-spacing:.1em;text-transform:uppercase;font-weight:600}
+.fact b{display:block;font-size:1.25rem;font-variant-numeric:tabular-nums;color:#fff}
+.fact span{font-size:.78rem;color:#cbd5e1}
+
+nav.jump{position:sticky;top:0;z-index:20;background:rgba(244,246,250,.94);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+nav.jump .wrap{display:flex;gap:4px;overflow-x:auto;padding-top:8px;padding-bottom:8px}
+nav.jump a{white-space:nowrap;text-decoration:none;color:var(--muted);font-weight:500;font-size:.82rem;padding:5px 12px;border-radius:99px}
+nav.jump a:hover{background:var(--soft);color:var(--text)}
+
+main{padding:28px 0 70px;display:grid;gap:22px}
+section.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:22px 24px;box-shadow:0 1px 2px rgba(15,23,42,.05),0 4px 14px rgba(15,23,42,.05);scroll-margin-top:60px}
+section.card>h2{display:flex;align-items:center;gap:10px}
+section.card>h2 .n{flex:none;width:28px;height:28px;border-radius:50%;background:var(--yellow);color:var(--navy);font-size:.8rem;display:grid;place-items:center;font-weight:700}
+.lead{color:var(--muted)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.box{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:var(--surface)}
+.box.warn{background:var(--yellow-soft);border-color:#ecd48c}
+.box.good{background:var(--ok-soft);border-color:#b8e0c8}
+.box h3{margin-bottom:.3rem}
+
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:12px}
+table{width:100%;border-collapse:collapse;font-size:.86rem}
+th{background:var(--soft);text-align:left;font-size:.7rem;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:9px 12px;white-space:nowrap}
+td{padding:9px 12px;border-top:1px solid var(--line);vertical-align:top}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+tr.total td{font-weight:600;background:#fafbfd}
+tr.spare td{color:var(--ok);font-weight:600}
+.tw+.tw,.tw+p,p+.tw,h3+.tw{margin-top:10px}
+
+.pill{display:inline-block;border-radius:99px;padding:1px 10px;font-size:.72rem;font-weight:600;background:var(--soft);color:var(--muted);white-space:nowrap}
+.pill.ok{background:var(--ok-soft);color:var(--ok)}
+.pill.bad{background:var(--bad-soft);color:var(--bad)}
+.pill.warn{background:var(--yellow-soft);color:var(--yellow-ink)}
+.pill.info{background:var(--info-soft);color:var(--info)}
+
+/* timeline grid */
+.tl{--cols:14}
+.tlscroll{overflow-x:auto;border:1px solid var(--line);border-radius:12px}
+.tlgrid{display:grid;grid-template-columns:96px repeat(14,minmax(92px,1fr));min-width:1400px}
+.tlgrid>div{padding:8px 8px;border-top:1px solid var(--line);border-left:1px solid var(--line);font-size:.74rem;line-height:1.3}
+.tlgrid>div:nth-child(15n+1){border-left:0}
+.tlgrid .h{background:var(--soft);font-weight:600;color:var(--muted);border-top:0;text-align:center}
+.tlgrid .h small{display:block;font-weight:500;font-size:.66rem;color:var(--muted)}
+.tlgrid .h.wk{background:var(--navy);color:#fff}
+.tlgrid .h.wk small{color:#cbd5e1}
+.tlgrid .who{font-weight:700;background:#fafbfd;font-size:.8rem;display:flex;flex-direction:column;justify-content:center}
+.tlgrid .who small{font-weight:500;color:var(--muted);font-size:.68rem}
+.c{border-radius:0;font-weight:500}
+.t-plat{background:#e6e9f0}
+.t-rbac{background:#e3eefa;color:#12497f}
+.t-prof{background:#e9e4f7;color:#47318a}
+.t-crse{background:#fdf0cb;color:#6b4700}
+.t-cert{background:#dff2e7;color:#17613c}
+.t-ins{background:#fde6dc;color:#8a3510}
+.t-qa{background:#d7f0f2;color:#0d5961}
+.t-fix{background:#f3dcdc;color:#8a1f1f}
+.t-rel{background:var(--navy);color:#fff}
+.t-spare{background:repeating-linear-gradient(135deg,#f6f8fb,#f6f8fb 6px,#eef1f7 6px,#eef1f7 12px);color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0}
+.legend span{font-size:.74rem;padding:3px 10px;border-radius:99px;font-weight:600}
+
+/* effort bars */
+.bar{height:10px;border-radius:99px;background:var(--soft);overflow:hidden;min-width:120px}
+.bar i{display:block;height:100%;background:var(--yellow)}
+.bar.ok i{background:var(--ok)}
+
+.checks{list-style:none;padding:0}
+.checks li{display:flex;gap:10px;align-items:flex-start}
+.checks li::before{content:"";flex:none;width:16px;height:16px;margin-top:4px;border:2px solid var(--muted);border-radius:4px}
+
+footer{padding:24px 0 50px;color:var(--muted);font-size:.8rem}
+
+@media (max-width:820px){
+  .grid2,.grid3{grid-template-columns:1fr}
+  section.card{padding:18px 16px}
+}
+@media print{nav.jump{display:none}body{background:#fff}section.card{box-shadow:none;break-inside:avoid}}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <div class="kicker">Concretio FDE Academy</div>
+    <h1>v1 plan: roles, courses, certificates, insights</h1>
+    <p>Three people, 14 build days, hard end on Thursday 24 December 2026. The plan reuses what the repo already has, and cuts everything that does not serve the five v1 goals.</p>
+    <div class="facts">
+      <div class="fact"><small>Plan date</small><b>Fri 4 Dec</b><span>2026</span></div>
+      <div class="fact"><small>Feature freeze</small><b>Mon 21 Dec</b><span>end of day</span></div>
+      <div class="fact"><small>Target release</small><b>Wed 23 Dec</b><span>24 Dec is the spare day</span></div>
+      <div class="fact"><small>Team</small><b>2 dev, 1 QA</b><span>14 working days each</span></div>
+      <div class="fact"><small>Committed</small><b>38 of 42</b><span>person days, 4 spare</span></div>
+    </div>
+  </div>
+</header>
+
+<nav class="jump" aria-label="Sections">
+  <div class="wrap">
+    <a href="#today">Where we are</a>
+    <a href="#scope">Scope</a>
+    <a href="#roles">Roles</a>
+    <a href="#timeline">Timeline</a>
+    <a href="#effort">Effort</a>
+    <a href="#data">Data and API</a>
+    <a href="#risks">Risks</a>
+    <a href="#decisions">Decisions</a>
+    <a href="#done">Done means</a>
+  </div>
+</nav>
+
+<main class="wrap">
+
+<section class="card" id="today">
+  <h2><span class="n">1</span>Where the repo is today</h2>
+  <p class="lead">Read from the repository on <code>main</code> plus the unmerged branches <code>feat/cohort-redesign</code> and <code>feat/sso-rbac</code>.</p>
+  <div class="grid2">
+    <div class="box">
+      <h3>Stack</h3>
+      <ul>
+        <li>React 18, Vite 5, TypeScript, hash router</li>
+        <li>Express 4 on Node 20+, one file <code>server/app.ts</code></li>
+        <li>Neon Postgres in production, JSON file locally (two store implementations)</li>
+        <li>Email and password plus Google sign in, JWT cookie</li>
+        <li>Fly.io deploy, CI with typecheck, build and API smoke tests</li>
+      </ul>
+    </div>
+    <div class="box">
+      <h3>Data</h3>
+      <ul>
+        <li>Two tables: <code>academy_users</code> and <code>academy_progress</code> (one JSONB blob per learner)</li>
+        <li>No role column on <code>main</code>: <code>ADMIN_EMAILS</code> opens the cohort page, everyone else is a learner</li>
+        <li>Course content is TypeScript in <code>src/content/</code>: 9 modules, 25 lessons, quizzes</li>
+        <li>Certificates are printable pages for the Salesforce levels and the final exam</li>
+      </ul>
+    </div>
+  </div>
+  <h3 style="margin-top:16px">What that means for v1</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Finding</th><th>Consequence for the plan</th></tr></thead>
+    <tbody>
+      <tr><td><b>RBAC is already built</b> on <code>feat/sso-rbac</code>: roles, role checks, Google SSO, encryption, 41 API checks</td><td>Budget 6.5 person days to land and extend it, not to build it</td></tr>
+      <tr><td>That branch forked before the cohort redesign and edits <code>Admin.tsx</code></td><td>Merge <code>feat/cohort-redesign</code> first. Dev A owns the rebase on days 1 and 2</td></tr>
+      <tr><td>Course content is code, not data</td><td>Course add needs a table, API, editor and renderer. It is the largest item at 9.5 person days including QA</td></tr>
+      <tr><td>Progress is a single JSONB blob</td><td>Time tracking and funnels go in a separate events table</td></tr>
+      <tr><td>Two store implementations</td><td>Every new table is written twice, Postgres and file</td></tr>
+      <tr><td>Hash router</td><td>The public verify page is a server route <code>/verify/:id</code>, not <code>#/verify</code></td></tr>
+      <tr><td>Script based smoke tests, no test framework</td><td>QA extends <code>scripts/api-smoke.ts</code>; no new framework in three weeks</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="card" id="scope">
+  <h2><span class="n">2</span>Scope</h2>
+  <p class="lead">Direction comes from the Campus mockup (Concept A). v1 takes the slice that fits 14 days.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Area</th><th>v1 delivers</th></tr></thead>
+    <tbody>
+      <tr><td><b>RBAC</b></td><td>Land <code>feat/sso-rbac</code>; roles admin, manager, learner; manager to team link; route and API guards; user and role page</td></tr>
+      <tr><td><b>New course add</b></td><td>Admin builder in the browser: details, lessons (existing rich text markup), quiz, draft, publish. Catalog. Learners use the existing lesson and quiz components</td></tr>
+      <tr><td><b>Certificates</b></td><td>Issue record and credential ID on completion; certificate page for any course; public verify page; admin list and revoke</td></tr>
+      <tr><td><b>Learner insights</b></td><td>Events table; time spent; streak; quiz accuracy and weak topics; My insights; team view for managers; course funnel for admins; CSV</td></tr>
+      <tr><td><b>Profiles</b></td><td>Profile page and a role aware home and menu for Admin, Manager, Learner</td></tr>
+    </tbody>
+  </table></div>
+  <h3 style="margin-top:16px">Not in v1</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Mockup item</th><th>Why it waits</th></tr></thead>
+    <tbody>
+      <tr><td>Learning paths, rule based assignment</td><td>Needs HR data (department, role, join date) and a rules engine</td></tr>
+      <tr><td>Zoho People sync</td><td>Integration and credentials. Manager to team link is set by hand in v1</td></tr>
+      <tr><td>Mandatory and due dates, reminder emails</td><td>Needs assignments first and an email provider</td></tr>
+      <tr><td>Badges and mentor proof review</td><td>A second credential type. Certificates come first</td></tr>
+      <tr><td>LinkedIn "Add to profile"</td><td>Stretch item, 0.5 dev day once verify URLs exist</td></tr>
+      <tr><td>Video upload, images in lessons</td><td>Text, code and links only in v1</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="card" id="roles">
+  <h2><span class="n">3</span>Profiles and permissions</h2>
+  <p class="lead">The server decides every permission and reads the role from the database on each request. The UI hides links for clarity only.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Capability</th><th>Admin</th><th>Manager</th><th>Learner</th></tr></thead>
+    <tbody>
+      <tr><td>Take courses, quizzes, exercises</td><td><span class="pill ok">Yes</span></td><td><span class="pill ok">Yes</span></td><td><span class="pill ok">Yes</span></td></tr>
+      <tr><td>Own progress, insights, certificates, profile</td><td><span class="pill ok">Yes</span></td><td><span class="pill ok">Yes</span></td><td><span class="pill ok">Yes</span></td></tr>
+      <tr><td>Team progress, insights, CSV</td><td><span class="pill info">All people</span></td><td><span class="pill warn">Direct reports only</span></td><td><span class="pill bad">No</span></td></tr>
+      <tr><td>Org wide insights and course funnel</td><td><span class="pill ok">Yes</span></td><td><span class="pill bad">No</span></td><td><span class="pill bad">No</span></td></tr>
+      <tr><td>Create, edit, publish, archive courses</td><td><span class="pill ok">Yes</span></td><td><span class="pill bad">No</span></td><td><span class="pill bad">No</span></td></tr>
+      <tr><td>Issue or revoke a certificate</td><td><span class="pill ok">Yes</span></td><td><span class="pill bad">No</span></td><td><span class="pill bad">No</span></td></tr>
+      <tr><td>Change roles, assign a manager</td><td><span class="pill ok">Yes</span></td><td><span class="pill bad">No</span></td><td><span class="pill bad">No</span></td></tr>
+      <tr><td>See another person's quiz answers</td><td><span class="pill bad">No</span></td><td><span class="pill bad">No</span></td><td><span class="pill bad">No</span></td></tr>
+    </tbody>
+  </table></div>
+  <div class="grid3" style="margin-top:14px">
+    <div class="box"><h3>Admin home</h3><p>Org completion, stalled learners, course funnel, shortcuts to Courses, Users, Certificates.</p></div>
+    <div class="box"><h3>Manager home</h3><p>My team: completion, last active, time spent, who is stalled. Plus own learning.</p></div>
+    <div class="box"><h3>Learner home</h3><p>Next step, streak, time this month, certificates earned, catalog.</p></div>
+  </div>
+</section>
+
+<section class="card tl" id="timeline">
+  <h2><span class="n">4</span>Timeline to 24 December</h2>
+  <p class="lead">Dev A leans backend and data. Dev B leans frontend. Both can cover each other. Weekends are off. Scroll sideways on a phone.</p>
+  <div class="tlscroll"><div class="tlgrid" id="tl" role="table" aria-label="Day by day plan"></div></div>
+  <div class="legend" id="legend"></div>
+
+  <h3 style="margin-top:20px">Milestones</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Milestone</th><th>Date</th><th>Evidence</th></tr></thead>
+    <tbody>
+      <tr><td>M0 Kickoff</td><td>Fri 4 Dec</td><td>Plan signed off; <code>feat/cohort-redesign</code> merged to <code>main</code>; decisions answered</td></tr>
+      <tr><td>M1 RBAC on staging</td><td>Wed 9 Dec</td><td>QA matrix passes for the three roles</td></tr>
+      <tr><td>M2 Admin can publish a course</td><td>Fri 11 Dec</td><td>New course in the catalog with no deploy</td></tr>
+      <tr><td>M3 Learner completes an admin course</td><td>Tue 15 Dec</td><td>Progress and quiz saved, old progress untouched</td></tr>
+      <tr><td>M4 Certificate verifiable</td><td>Thu 17 Dec</td><td>Verify page shows valid, revoked and unknown IDs</td></tr>
+      <tr><td>M5 Insights live</td><td>Fri 18 Dec</td><td>Every number matches the seeded events</td></tr>
+      <tr><td>M6 Feature freeze</td><td>Mon 21 Dec</td><td>No new work after this</td></tr>
+      <tr><td>M7 Release</td><td>Wed 23 Dec</td><td>UAT signed off, production smoke test green</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="card" id="effort">
+  <h2><span class="n">5</span>Effort and cost in person days</h2>
+  <p class="lead">No licence or infrastructure cost is added: Neon, Fly.io and Google sign in are already in use. Check Neon storage limits before the events table grows (not verified).</p>
+  <div class="tw"><table>
+    <thead><tr><th>Work item</th><th class="num">Dev A</th><th class="num">Dev B</th><th class="num">QA</th><th class="num">Total</th></tr></thead>
+    <tbody>
+      <tr><td>Platform: migrations, both stores, CI, staging</td><td class="num">2</td><td class="num">0</td><td class="num">1</td><td class="num">3</td></tr>
+      <tr><td>RBAC: land branch, manager scoping, guards, user page</td><td class="num">3.5</td><td class="num">1</td><td class="num">2</td><td class="num">6.5</td></tr>
+      <tr><td>Profiles and role aware home</td><td class="num">0</td><td class="num">2</td><td class="num">1</td><td class="num">3</td></tr>
+      <tr><td>Course add: API and store</td><td class="num">3</td><td class="num">0</td><td class="num">0</td><td class="num">3</td></tr>
+      <tr><td>Course add: builder, catalog, player</td><td class="num">0</td><td class="num">4</td><td class="num">2.5</td><td class="num">6.5</td></tr>
+      <tr><td>Certificates</td><td class="num">2</td><td class="num">1.5</td><td class="num">1.5</td><td class="num">5</td></tr>
+      <tr><td>Insights</td><td class="num">2.5</td><td class="num">2.5</td><td class="num">1.5</td><td class="num">6.5</td></tr>
+      <tr><td>Smoke test extension, regression, UAT</td><td class="num">0</td><td class="num">0</td><td class="num">3.5</td><td class="num">3.5</td></tr>
+      <tr><td>Hardening, docs, release notes</td><td class="num">0</td><td class="num">1</td><td class="num">0</td><td class="num">1</td></tr>
+      <tr class="total"><td>Committed</td><td class="num">13</td><td class="num">12</td><td class="num">13</td><td class="num">38</td></tr>
+      <tr class="total"><td>Available (14 days each)</td><td class="num">14</td><td class="num">14</td><td class="num">14</td><td class="num">42</td></tr>
+      <tr class="spare"><td>Spare</td><td class="num">1</td><td class="num">2</td><td class="num">1</td><td class="num">4</td></tr>
+    </tbody>
+  </table></div>
+  <div class="grid3" style="margin-top:14px" id="loadbars"></div>
+  <p style="margin-top:12px">Estimates include code review between the two devs. Dev B also absorbs QA bug fixes. Spare is about 10 percent, which is thin: if anything slips, cut from the stretch list below, never from QA time.</p>
+  <h3>Stretch items, cut first</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Item</th><th class="num">Dev days</th></tr></thead>
+    <tbody>
+      <tr><td>LinkedIn "Add to profile" link on the certificate</td><td class="num">0.5</td></tr>
+      <tr><td>Nudge a stalled learner from the team page</td><td class="num">1</td></tr>
+      <tr><td>Recommended next course on the learner home</td><td class="num">1</td></tr>
+      <tr><td>Server generated PDF certificate (v1 uses browser print to PDF)</td><td class="num">1.5</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="card" id="data">
+  <h2><span class="n">6</span>Data model and API</h2>
+  <p class="lead">Proposal to confirm in the first two build days. Every new table needs a Postgres and a file store implementation.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Table</th><th>Key columns</th><th>Purpose</th></tr></thead>
+    <tbody>
+      <tr><td><code>academy_users</code> (change)</td><td>role, manager_id</td><td>Role from <code>feat/sso-rbac</code>, plus a nullable manager link</td></tr>
+      <tr><td><code>courses</code></td><td>id, slug, title, status, body (JSONB lessons and quiz), pass_mark, created_by, published_at</td><td>Admin added courses, same shape as <code>src/content/types.ts</code></td></tr>
+      <tr><td><code>certificates</code></td><td>id (credential ID), user_id, kind, ref_id, name_snapshot, issued_at, revoked_at</td><td>One row per issued certificate. Random ID such as <code>CIO-</code> plus 10 characters. Name is encrypted</td></tr>
+      <tr><td><code>learner_events</code></td><td>user_id, type, course_id, lesson_id, seconds, at</td><td>Time spent, views, quiz attempts, completions. Raw rows kept 180 days</td></tr>
+    </tbody>
+  </table></div>
+  <div class="tw"><table>
+    <thead><tr><th>Endpoint</th><th>Roles</th><th>Purpose</th></tr></thead>
+    <tbody>
+      <tr><td><code>PATCH /api/admin/users/:id/role</code> and <code>/manager</code></td><td>admin</td><td>Set role and manager</td></tr>
+      <tr><td><code>GET /api/admin/cohort</code> (change)</td><td>admin, manager</td><td>Manager sees direct reports only, enforced in the query</td></tr>
+      <tr><td><code>GET /api/courses</code>, <code>/api/courses/:id</code></td><td>signed in</td><td>Published courses</td></tr>
+      <tr><td><code>POST, PUT /api/admin/courses</code>, <code>/publish</code></td><td>admin</td><td>Create, edit, publish, archive</td></tr>
+      <tr><td><code>POST /api/certificates/claim</code>, <code>GET /mine</code></td><td>signed in</td><td>Issued only after the server checks completion</td></tr>
+      <tr><td><code>GET /verify/:id</code></td><td>public</td><td>Server rendered. Name, title, date, status. No email, no scores</td></tr>
+      <tr><td><code>POST /api/events</code></td><td>signed in</td><td>Batched heartbeat every 30 seconds</td></tr>
+      <tr><td><code>GET /api/insights/me, /team, /org, /export.csv</code></td><td>by role</td><td>Own, team (scoped), org (admin), CSV</td></tr>
+    </tbody>
+  </table></div>
+  <div class="box good" style="margin-top:12px">
+    <h3>Rules that protect learners</h3>
+    <ul>
+      <li>A certificate is claimed after the server checks stored progress, never on the browser's word.</li>
+      <li>Managers see completion, last active and time spent. Quiz answers stay private to the learner.</li>
+      <li>The verify page leaks nothing beyond name, title, date and status.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="card" id="risks">
+  <h2><span class="n">7</span>Risks</h2>
+  <div class="tw"><table>
+    <thead><tr><th>Risk</th><th>Likelihood</th><th>Impact</th><th>Mitigation</th></tr></thead>
+    <tbody>
+      <tr><td><code>feat/sso-rbac</code> conflicts with the cohort redesign</td><td><span class="pill bad">High</span></td><td>1 to 2 days lost</td><td>Merge redesign first; Dev A owns the rebase on days 1 and 2</td></tr>
+      <tr><td>Course builder grows (media, ordering, versions)</td><td><span class="pill bad">High</span></td><td>Misses M2</td><td>Text, code and links only; one version, edit in place</td></tr>
+      <tr><td>Only 4 spare days</td><td><span class="pill bad">High</span></td><td>Slips past 24 Dec</td><td>Cut stretch items first; hard freeze on 21 Dec</td></tr>
+      <tr><td>Admin course progress breaks the shared progress merge</td><td><span class="pill warn">Medium</span></td><td>Data loss</td><td>Namespaced keys; QA seeds old and new progress; merge cases in the smoke test</td></tr>
+      <tr><td>Production migration on live Neon data</td><td><span class="pill warn">Medium</span></td><td>Outage</td><td>Backup first; dry run on a Neon branch copy on day 12; additive changes only</td></tr>
+      <tr><td>Events table grows fast</td><td><span class="pill warn">Medium</span></td><td>Slow insights, storage cost</td><td>Batch every 30 seconds; 180 day retention; indexes</td></tr>
+      <tr><td>One QA is a single point of failure</td><td><span class="pill warn">Medium</span></td><td>Coverage gap</td><td>Devs write smoke cases for their own work; QA reviews them</td></tr>
+      <tr><td>Release on the last day</td><td><span class="pill warn">Medium</span></td><td>No room to fix</td><td>Release Wed 23 Dec; 24 Dec is the spare day</td></tr>
+      <tr><td>Verify page leaks data or is scraped</td><td><span class="pill ok">Low</span></td><td>Privacy</td><td>Random IDs, minimal fields, rate limit, leak check on day 9</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="card" id="decisions">
+  <h2><span class="n">8</span>Decisions needed by Monday 7 December</h2>
+  <div class="tw"><table>
+    <thead><tr><th>Decision</th><th>Recommended default</th></tr></thead>
+    <tbody>
+      <tr><td>Land <code>feat/sso-rbac</code>, including encryption with <code>DATA_KEY</code></td><td>Yes. It is built and has 41 checks</td></tr>
+      <tr><td>Merge <code>feat/cohort-redesign</code> before day 1</td><td>Yes</td></tr>
+      <tr><td>Who sets a person's manager</td><td>Admin, by hand in v1. Zoho People later</td></tr>
+      <tr><td>What earns a certificate for an admin course</td><td>Pass the course quiz at the pass mark</td></tr>
+      <tr><td>Certificate format</td><td>Browser print to PDF with print styles</td></tr>
+      <tr><td>Course content format</td><td>Existing rich text markup in a text editor with preview, no WYSIWYG</td></tr>
+      <tr><td>Event retention</td><td>180 days raw, then daily roll up</td></tr>
+      <tr><td>Definition of team</td><td>Direct reports only</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="card" id="done">
+  <h2><span class="n">9</span>Definition of done</h2>
+  <ul class="checks">
+    <li>An Admin adds, edits and publishes a course and a Learner completes it, with no code deploy.</li>
+    <li>Each role sees only its own pages and data, proven by the QA matrix.</li>
+    <li>A Manager sees only direct reports, in the UI and in the API.</li>
+    <li>A certificate is issued after completion, has a credential ID and verifies at <code>/verify/:id</code>. Revoked IDs show as revoked.</li>
+    <li>Learner, manager and admin insights match seeded test events exactly.</li>
+    <li>Existing lessons, quizzes, Salesforce path and the cohort page still work.</li>
+    <li>CI is green: typecheck, build, <code>test:api</code> with the new cases.</li>
+    <li>Production migration done with a backup taken first.</li>
+    <li>README and <code>.env.example</code> list every new variable.</li>
+  </ul>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">Plan only. Source files live in <code>docs/v1-plan/</code> on branch <code>docs/v1-plan</code>. Direction from the Concept A mockup. Estimates are the author's judgement, not measured velocity.</div>
+</footer>
+
+<script>
+(function(){
+  var KINDS={
+    plat:['Platform','t-plat'],rbac:['RBAC','t-rbac'],prof:['Profiles','t-prof'],crse:['Course add','t-crse'],
+    cert:['Certificates','t-cert'],ins:['Insights','t-ins'],qa:['QA testing','t-qa'],fix:['Fixes and freeze','t-fix'],
+    rel:['Release','t-rel'],spare:['Spare','t-spare']
+  };
+  var days=[['Mon','7 Dec'],['Tue','8 Dec'],['Wed','9 Dec'],['Thu','10 Dec'],['Fri','11 Dec'],
+            ['Mon','14 Dec'],['Tue','15 Dec'],['Wed','16 Dec'],['Thu','17 Dec'],['Fri','18 Dec'],
+            ['Mon','21 Dec'],['Tue','22 Dec'],['Wed','23 Dec'],['Thu','24 Dec']];
+  var rows=[
+    ['Dev A','backend and data',[
+      ['plat','Migrations, rebase sso-rbac'],['rbac','Resolve conflicts, staging'],['rbac','Manager link, team scope'],
+      ['crse','Courses table and CRUD'],['crse','Validation, list, get'],['crse','Progress keys, caps'],
+      ['cert','Certificates table, issue'],['cert','Verify route, revoke'],['ins','Events and heartbeat'],
+      ['ins','Team, org, funnel, CSV'],['fix','Integration, smoke tests, freeze'],['fix','Regression fixes'],
+      ['rel','Backup, migrate, release'],['spare','Spare, prod smoke test']]],
+    ['Dev B','frontend',[
+      ['rbac','Role in client, guards'],['prof','Profile page, menu'],['prof','Homes per role'],
+      ['crse','Builder: details, lessons'],['crse','Builder: quiz, publish'],['crse','Course list, catalog'],
+      ['crse','Render course, completion'],['cert','Certificate page, QR'],['ins','My insights'],
+      ['ins','Team, funnel, CSV UI'],['fix','Polish, a11y, phone, freeze'],['fix','Regression fixes'],
+      ['rel','Docs, release notes'],['spare','Spare']]],
+    ['QA','1 person',[
+      ['qa','Test plan, fixtures, baseline'],['qa','RBAC matrix, smoke cases'],['qa','RBAC on staging'],
+      ['qa','RBAC retest, profiles'],['qa','Builder cases'],['qa','Catalog and player'],
+      ['qa','Course add end to end'],['qa','Certificate cases'],['qa','Verify page, leaks'],
+      ['qa','Insights vs seeded data'],['qa','Retest, freeze build'],['qa','Full regression, all roles'],
+      ['qa','UAT, go or no go'],['qa','Production smoke test']]]
+  ];
+  var g=document.getElementById('tl');
+  var h='<div class="h"></div>';
+  days.forEach(function(d,i){
+    var wk=(i===0||i===5||i===10);
+    h+='<div class="h'+(i>=10?' wk':'')+'" role="columnheader">'+d[0]+'<small>'+d[1]+'</small></div>';
+  });
+  rows.forEach(function(r){
+    h+='<div class="who" role="rowheader">'+r[0]+'<small>'+r[1]+'</small></div>';
+    r[2].forEach(function(c){
+      h+='<div class="c '+KINDS[c[0]][1]+'" role="cell">'+c[1]+'</div>';
+    });
+  });
+  g.innerHTML=h;
+  var lg='';
+  Object.keys(KINDS).forEach(function(k){lg+='<span class="'+KINDS[k][1]+'">'+KINDS[k][0]+'</span>';});
+  document.getElementById('legend').innerHTML=lg;
+
+  var load=[['Dev A',13,14],['Dev B',12,14],['QA',13,14]];
+  var lb='';
+  load.forEach(function(l){
+    var pct=Math.round(l[1]/l[2]*100);
+    lb+='<div class="box"><h3>'+l[0]+'</h3><div class="bar'+(pct>95?'':' ok')+'" role="img" aria-label="'+l[0]+' committed '+l[1]+' of '+l[2]+' days"><i style="width:'+pct+'%"></i></div><p style="margin-top:6px"><b>'+l[1]+'</b> of '+l[2]+' days committed ('+pct+'%)</p></div>';
+  });
+  document.getElementById('loadbars').innerHTML=lb;
+})();
+</script>
+</body>
+</html>
