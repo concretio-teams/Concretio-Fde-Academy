@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 const KEY = 'cca-progress-v1';
 
-import { emptyProgress, sanitize, type AssignmentState, type FinalState, type Goal, type ProgressData, type SfLevel, type QuizResult, type TimeBudget, type Track } from '../../shared/progress';
+import { emptyProgress, sanitize, type CourseQuizResult, type AssignmentState, type FinalState, type Goal, type ProgressData, type SfLevel, type QuizResult, type TimeBudget, type Track } from '../../shared/progress';
 import { newMilestones } from '../../shared/milestones';
 import { celebrate } from './celebrate';
 export type { AssignmentState, FinalState, Goal, QuizResult, SfLevel, TimeBudget, Track };
@@ -129,6 +129,17 @@ export const actions = {
     const prev = state.sfFinal;
     const passed = pct >= passMark || (prev?.passed ?? false);
     commit({ ...state, sfFinal: { score, total, passed, at: Date.now(), attempts: (prev?.attempts ?? 0) + 1 } }, `Salesforce exam: ${score}/${total} (${pct}%)`);
+  },
+  /** Mark a lesson of an admin-made course as done. Saved once: the first time done is kept. */
+  markCourseLesson(courseId: string, lessonId: string, title: string) {
+    const c = state.courses[courseId] ?? { lessons: {}, quiz: null };
+    if (c.lessons[lessonId]) return;
+    commit({ ...state, courses: { ...state.courses, [courseId]: { ...c, lessons: { ...c.lessons, [lessonId]: Date.now() } } } }, `Completed lesson: ${title}`);
+  },
+  /** Store the course quiz result the server graded (the server keeps its own copy; this only updates the screen). */
+  setCourseQuiz(courseId: string, quiz: CourseQuizResult, title: string, score: number, total: number) {
+    const c = state.courses[courseId] ?? { lessons: {}, quiz: null };
+    commit({ ...state, courses: { ...state.courses, [courseId]: { ...c, quiz } } }, `Quiz ${score}/${total}: ${title}`);
   },
   /** Replace everything (used after sign-in merge and on sign-out). Silent: does not trigger a cloud save. */
   replaceProgress(next: Progress, silent = true) { commit({ ...next, theme: state.theme }, undefined, silent); },

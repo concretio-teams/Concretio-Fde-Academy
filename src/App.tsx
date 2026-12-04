@@ -10,6 +10,7 @@ import { KnowledgePage, LessonPage, PathPage } from './pages/Learn';
 import { AdminPage } from './pages/Admin';
 import { UsersPage } from './pages/Users';
 import { ActivityPage } from './pages/Activity';
+import { CatalogPage, CoursePage, ProfilePage } from './pages/Courses';
 import { NotificationBell } from './components/Notifications';
 import { JourneyPage } from './pages/Journey';
 import { AuthScreen } from './pages/AuthScreen';
@@ -121,6 +122,9 @@ export function App() {
   else if (a === 'admin') page = <AdminPage />;
   else if (a === 'users') page = <UsersPage />;
   else if (a === 'activity') page = <ActivityPage />;
+  else if (a === 'courses' && b) page = <CoursePage key={b} slug={b} part={c} sub={route[3]} />;
+  else if (a === 'courses') page = <CatalogPage />;
+  else if (a === 'profile') page = <ProfilePage />;
   else page = <PageHead title="Page not found"><a href={href()}>Back to dashboard</a></PageHead>;
 
   // The highlight follows the click immediately; the page below catches up without blocking it.

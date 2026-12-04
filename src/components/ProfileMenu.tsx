@@ -64,7 +64,8 @@ export function ProfileMenu({ onHelp }: { onHelp: () => void }) {
             <small>{u.email}</small>
             <span className="profrole">{ROLE_LABEL[roleOf(u)]}</span>
           </div>
-          <a role="menuitem" href="#/login" onClick={() => setOpen(false)}><Icon name="pencil" size={16} />My account</a>
+          <a role="menuitem" href="#/profile" onClick={() => setOpen(false)}><Icon name="users" size={16} />My profile</a>
+          <a role="menuitem" href="#/login" onClick={() => setOpen(false)}><Icon name="pencil" size={16} />Account and sync</a>
           <button type="button" role="menuitem" onClick={() => { setOpen(false); onHelp(); }}><Icon name="keyboard" size={16} />Keyboard shortcuts</button>
           <button type="button" role="menuitemcheckbox" aria-checked={dark} onClick={() => actions.setTheme(dark ? 'light' : 'dark')}>
             <Icon name="moon" size={16} />Dark theme<span className={`profswitch${dark ? ' on' : ''}`} aria-hidden="true"><i /></span>

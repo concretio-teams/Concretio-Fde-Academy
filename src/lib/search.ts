@@ -22,6 +22,8 @@ const bodyOf = (v: unknown) => { const out: string[] = []; collect(v, out); retu
 let index: Entry[] | null = null;
 
 export const PAGES: [string, string, string][] = [
+  ['courses', 'All courses', 'Every course open to you, FDE Academy included'],
+  ['profile', 'My profile', 'Your role, manager and courses'],
   ['start', 'Start here', 'Pick your level and see how the academy works'],
   ['', 'Dashboard', 'Progress, next step and achievements'],
   ['journey', 'Journey', 'Your step by step tree: done, next and still to do'],

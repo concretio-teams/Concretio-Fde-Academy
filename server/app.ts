@@ -263,6 +263,16 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
     res.json({ user: publicUser(user) });
   }));
 
+  // The signed-in person's own profile: who they are, their role, and who they report to (name and email only).
+  app.get('/api/profile', requireUser, wrap(async (req, res) => {
+    const store = await getStore();
+    const me = await store.findById(req.userId!);
+    if (!me) return res.status(401).json({ error: 'Account not found' });
+    const mgr = me.managerId ? await store.findById(me.managerId) : null;
+    const reports = roleOf(me) === 'learner' ? 0 : (await store.listAll()).filter((r) => r.user.managerId === me.id).length;
+    res.json({ user: publicUser(me), joined: me.createdAt, manager: mgr ? { name: mgr.name, email: mgr.email } : null, reports, signIn: me.googleSub ? 'google' : 'password' });
+  }));
+
   app.get('/api/progress', requireUser, wrap(async (req, res) => {
     const rec = await (await getStore()).getProgress(req.userId!);
     res.json({ data: rec?.data ?? null, updatedAt: rec?.updatedAt ?? 0 });

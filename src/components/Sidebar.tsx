@@ -14,7 +14,7 @@ export const LOGO_FULL = `${BASE}brand/concretio-logo-white.webp`;
 export const LOGO_MARK = `${BASE}brand/concretio-balloon.webp`;
 
 const ICON: Record<string, IconName> = {
-  start: 'flag', '': 'grid', journey: 'route', salesforce: 'award', wall: 'flag', tiers: 'award', setup: 'pencil', path: 'list', resources: 'book', glossary: 'list',
+  courses: 'book', start: 'flag', '': 'grid', journey: 'route', salesforce: 'award', wall: 'flag', tiers: 'award', setup: 'pencil', path: 'list', resources: 'book', glossary: 'list',
   playground: 'play', knowledge: 'help', assignments: 'pencil', final: 'award', progress: 'chart',
 };
 
@@ -87,6 +87,13 @@ function SidebarView({ active, open, collapsed, peeking = false, onToggleCollaps
       <TreeButton />
 
       <nav className="nav" aria-label="Pages">
+        {auth.status === 'user' && (
+          <div className="navgroup">
+            <a href="#/courses" className={active === 'courses' ? 'active' : ''} title="Every course open to you" aria-current={active === 'courses' ? 'page' : undefined}>
+              <Icon name="book" /><span className="lbl">All courses</span>
+            </a>
+          </div>
+        )}
         {SECTIONS.map(([title, keys]) => ({ title, keys: keys.filter(visible) })).filter((s) => s.keys.length > 0).map(({ title, keys }) => (
           <div key={title} className="navgroup">
             <div className="navhead lbl">{title}</div>

@@ -274,6 +274,12 @@ try {
   check('a browser cannot forge a quiz pass', put?.courses?.[bare?.id]?.quiz === null, JSON.stringify(put?.courses?.[bare?.id]));
   check('archiving removes it from the catalog but keeps the link', (await boss.call('PATCH', `/api/admin/courses/${course?.id}/status`, { status: 'archived' })).s === 200 && !(await slugs(pw)).includes('security-basics') && (await pw.call('GET', '/api/courses/security-basics')).s === 200);
   check('an archived course takes no new quiz attempts', (await pw.call('POST', '/api/courses/security-basics/quiz', { answers: [1, 1] })).s === 404);
+  // ---- profile ----
+  const ivyProf = (await inv.call('GET', '/api/profile')).j;
+  check('the profile shows role and manager name, no secrets', ivyProf?.user?.role === 'manager' && ivyProf?.manager?.name === 'Lea Learner' && ivyProf?.signIn === 'password' && !JSON.stringify(ivyProf).includes('$2a$'), JSON.stringify(ivyProf));
+  check('a manager profile counts direct reports', (await lea.call('GET', '/api/profile')).j?.reports === 1);
+  check('a learner with no manager sees none', (await pw.call('GET', '/api/profile')).j?.manager === null);
+  check('the profile needs a session', (await new Client().call('GET', '/api/profile')).s === 401);
   const clog = ((await boss.call('GET', '/api/admin/activity')).j?.activity ?? []).map((a: { text: string }) => a.text).join(' | ');
   check('the log records course create, edit, publish and archive', ['created the course Security basics', 'edited the course Security basics 2025', 'published the course Security basics', 'archived the course'].every((t) => clog.includes(t)), clog);
 
