@@ -120,6 +120,7 @@ footer{padding:20px max(5vw,16px) 40px;color:var(--mut);font-size:14px;border-to
   .tk-detail{padding-left:16px}
 }
 .tk-meta{display:none}
+.tk-ok{font-style:normal;font-size:12px;font-weight:600;color:#1a7f4b;background:#e3f5ec;border-radius:10px;padding:1px 8px;margin-left:6px;white-space:nowrap}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -317,8 +318,9 @@ footer{padding:20px max(5vw,16px) 40px;color:var(--mut);font-size:14px;border-to
     {id:'IN3-T551',name:'1. RBAC from scratch: roles Admin, Manager, Learner with server checks',st:'review',pr:'high',s:'7 Dec',e:'8 Dec',o:'Unassigned',ph:1,
      d:'Built on branch feat/rbac-roles, not merged. Also added: members and roles page with invites, account status, activity log, notifications and profile menu.',
      ac:['A new account is a learner','A learner gets 403 on every /api/admin route, even when calling the API directly','An admin can make someone a manager and assign reports; the manager sees only those reports','An admin cannot demote themselves or an ADMIN_EMAILS account','Changing a role takes effect on the next request with no sign out','Existing users, sessions and progress keep working after the migration','npm run typecheck and npm run test:api pass, with new role checks']},
-    {id:'IN3-T552',name:'2. Courses as data: courses table, FDE registered as course 1',st:'open',pr:'high',s:'9 Dec',e:'11 Dec',o:'Unassigned',ph:1,
-     d:'The platform holds many courses. FDE content stays in code and is registered as course 1, so existing progress stays valid.',
+    {id:'IN3-T552',name:'2. Courses as data: courses table, FDE registered as course 1',st:'review',pr:'high',s:'9 Dec',e:'11 Dec',o:'Unassigned',ph:1,
+     d:'The platform holds many courses. FDE content stays in code and is registered as course 1, so existing progress stays valid. Built on branch feat/courses-data (commit ae78c33), not merged. Server only, no screens yet. Also added: quizzes graded on the server so a pass cannot be faked, admin create, edit, publish and archive endpoints, activity log entries and a new course notification. Open: criterion 2 needs the QA before and after comparison.',
+     ok:[0,2,3],
      ac:['GET /api/courses returns FDE plus any published admin course; drafts are visible to admins only','An existing learner\'s FDE progress is identical before and after','A learner cannot read a draft course by slug (404)','Typecheck and test:api pass with new course cases']},
     {id:'IN3-T553',name:'3. Course catalog, course home, profile page and role based menu',st:'open',pr:'high',s:'8 Dec',e:'10 Dec',o:'Unassigned',ph:1,
      d:'After sign in, a person lands on a catalog of courses and opens FDE or Onboarding. The menu matches their role.',
@@ -346,7 +348,8 @@ footer{padding:20px max(5vw,16px) 40px;color:var(--mut);font-size:14px;border-to
   const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const ST={open:'Open',review:'In review',done:'Done'};
   const status=t=>ticks[t.id]?'done':t.st;
-  const acDone=t=>t.ac.filter((_,i)=>ticks[t.id+'#'+i]).length;
+  const met=(t,i)=>!!ticks[t.id+'#'+i]||!!(t.ok&&t.ok.includes(i));
+  const acDone=t=>t.ac.filter((_,i)=>met(t,i)).length;
   const q=document.getElementById('tk-q'),fs=document.getElementById('tk-st'),fp=document.getElementById('tk-ph'),rows=document.getElementById('tk-rows'),sum=document.getElementById('tk-sum');
 
   function render(){
@@ -365,7 +368,7 @@ footer{padding:20px max(5vw,16px) 40px;color:var(--mut);font-size:14px;border-to
         +'<span class="tk-meta">'+esc(t.id)+', '+esc(t.s)+' to '+esc(t.e)+', '+esc(t.o)+'</span>'
         +'</div>';
       const body=x?'<div class="tk-detail"><p>'+esc(t.d)+'</p><b style="font-size:14px">Acceptance criteria</b><ul class="tk-ac">'
-        +t.ac.map((c,i)=>'<li><label><input type="checkbox" data-a="'+esc(t.id+'#'+i)+'"'+(ticks[t.id+'#'+i]?' checked':'')+'><span>'+esc(c)+'</span></label></li>').join('')
+        +t.ac.map((c,i)=>'<li><label><input type="checkbox" data-a="'+esc(t.id+'#'+i)+'"'+(met(t,i)?' checked':'')+(t.ok&&t.ok.includes(i)?' disabled':'')+'><span>'+esc(c)+(t.ok&&t.ok.includes(i)?' <em class="tk-ok">Passed in test:api</em>':'')+'</span></label></li>').join('')
         +'</ul></div>':'';
       return head+body;
     }).join('')||'<p style="padding:16px;color:var(--mut)">No ticket matches these filters.</p>';
