@@ -5,6 +5,7 @@ import { lessonDone } from './stats';
 import type { Progress } from './store';
 import { SF_GOAL, sfMinutesLeft } from './sfPath';
 import { GOALS, TIMES, TRACKS } from './tracks';
+import { finalScope } from '../../shared/fdeFinal';
 
 export interface Plan {
   goal: Goal;
@@ -44,7 +45,5 @@ export function planOf(p: Progress): Plan | null {
 
 /** Last academy module the final exam draws from. Salesforce learners are examined on their own path; "show everything" restores the full exam. */
 export function finalLastModule(p: Progress): number {
-  if (p.profile.sf && p.profile.all) return Infinity;
-  const plan = planOf(p);
-  return plan ? GOALS.find((g) => g.id === plan.goal)?.lastModule ?? Infinity : Infinity;
+  return finalScope(p.profile); // shared with the server, which marks the exam
 }

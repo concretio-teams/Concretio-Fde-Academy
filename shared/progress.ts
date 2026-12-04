@@ -5,6 +5,10 @@ export interface QuizResult { best: number; last: number; total: number; attempt
 export interface AssignmentState { checked: number[]; done: boolean; notes: string; at?: number; u?: number /* last edited: lets an undo win a merge */ }
 export interface FinalState {
   score: number; total: number; passed: boolean; at: number; attempts: number;
+  /** True when the server marked it (FDE final only). Only such a pass earns a verifiable certificate. */
+  server?: boolean;
+  /** Last module the exam covered, when the server marked it. */
+  modules?: number;
 }
 export type Track = 'new' | 'some' | 'pro';
 export type Goal = 'basics' | 'client' | 'career';
@@ -104,7 +108,14 @@ function mergeCourseQuiz(a: CourseQuizResult | null, b: CourseQuizResult | null)
 export function keepServerQuizzes(incoming: ProgressData, stored: ProgressData | null): ProgressData {
   const courses: Record<string, CourseProgress> = {};
   for (const [id, c] of Object.entries(incoming.courses)) courses[id] = { ...c, quiz: stored?.courses[id]?.quiz ?? null };
-  return { ...incoming, courses };
+  // The FDE final is marked by the server. A browser never sets or changes a server result, and never claims one.
+  const browserFinal = (f: FinalState | null): FinalState | null => {
+    if (!f) return null;
+    const { server: _server, modules: _modules, ...rest } = f; // fields only the server may set
+    return rest;
+  };
+  const final = stored?.final?.server ? stored.final : browserFinal(incoming.final);
+  return { ...incoming, courses, final };
 }
 
 /** Defensive normaliser: never trust stored or incoming data. */
@@ -134,6 +145,8 @@ export function sanitize(input: unknown): ProgressData {
 
 function mergeFinal(a: FinalState | null, b: FinalState | null): FinalState | null {
   if (!a || !b) return a ?? b;
+  // A result the server marked always wins over one saved in a browser.
+  if (!!a.server !== !!b.server) return a.server ? a : b;
   const better = a.passed !== b.passed ? (a.passed ? a : b) : a.score / a.total >= b.score / b.total ? a : b;
   return { ...better, passed: a.passed || b.passed, attempts: Math.max(a.attempts, b.attempts) };
 }

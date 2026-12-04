@@ -7,6 +7,8 @@ import { CREDENTIAL_ALPHABET, CREDENTIAL_ID, completion, normalizeCredential, to
 import { DAY1_ASSIGNMENT, earnedMilestones, levelPct, reachedLevel } from '../shared/milestones.js';
 import { keepServerQuizzes, mergeProgress, sanitize, type ProgressData } from '../shared/progress.js';
 import { COURSE_STATUSES, FDE_COURSE, forLearner, publishProblem, slugify, validateCourseInput, type Course, type CourseStatus } from '../shared/courses.js';
+import { finalTitle, gradeFinal, nextFinal } from '../shared/fdeFinal.js';
+import { final as fdeFinal } from '../src/content/final.js';
 import { googleConfigured, newPkce, randomToken, realGoogle, type GoogleClient } from './google.js';
 import { getStore, isRole, type Role, type UserRecord } from './store.js';
 
@@ -525,6 +527,25 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
     res.json({ score, total: quiz.length, passMark: c.body.passMark, passed, results, progress: data.courses[c.id] });
   }));
 
+  // The FDE Program final exam, marked here so a pass (and the certificate it earns) cannot be forged in the browser.
+  app.post('/api/fde/final', requireUser, wrap(async (req, res) => {
+    if (limited(`final:${req.userId}`, 20, 60_000)) return res.status(429).json({ error: 'Too many attempts. Wait a minute and try again.' });
+    const g = gradeFinal(req.body?.answers, fdeFinal.questions, fdeFinal.passMark);
+    if (!g.ok) return res.status(400).json({ error: g.error });
+    const store = await getStore();
+    const rec = await store.getProgress(req.userId!);
+    const data = rec?.data ?? sanitize(null);
+    const had = !!(data.final?.server && data.final.passed);
+    data.final = nextFinal(data.final, g, Date.now());
+    await store.saveProgress(req.userId!, data);
+    if (g.passed && !had) {
+      const me = req.me!;
+      await logActivity(me.id, `${me.name} passed the FDE final assessment (${g.score} of ${g.total})`);
+      if (me.managerId) await notify([{ userId: me.managerId, text: `${me.name} passed the FDE final assessment (${g.pct}%).`, link: '#/' }]);
+    }
+    res.json({ score: g.score, total: g.total, pct: g.pct, passMark: fdeFinal.passMark, passed: g.passed, modules: g.modules, results: g.results, final: data.final });
+  }));
+
   // Admin authoring. The FDE course is built in and cannot be changed here.
   const uniqueSlug = async (title: string) => {
     const store = await getStore();
@@ -588,8 +609,21 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
   const mineView = (c: CertificateRecord, slug: string | null) => ({ ...toPublic(c), courseId: c.courseId, slug });
 
   app.post('/api/courses/:slug/certificate', requireUser, wrap(async (req, res) => {
-    if (req.params.slug === FDE_COURSE.slug) return res.status(400).json({ error: 'FDE Program certificates are on the FDE progress page' });
     const store = await getStore();
+    if (req.params.slug === FDE_COURSE.slug) {
+      // The FDE Program certificate: earned by passing the final exam as marked by the server.
+      const had = (await store.listCertificates({ userId: req.userId! })).find((x) => x.courseId === FDE_COURSE.id);
+      if (had) return res.json({ certificate: mineView(had, FDE_COURSE.slug), created: false });
+      const f = (await store.getProgress(req.userId!))?.data.final;
+      if (!f?.passed) return res.status(400).json({ error: 'Not complete yet: pass the final assessment first.' });
+      if (!f.server) return res.status(400).json({ error: 'Your pass was saved before exams were marked by the server. Retake the final assessment to get a certificate anyone can verify.', retake: true });
+      if (limited(`cert:${req.userId}`, 10, 60_000)) return res.status(429).json({ error: 'Too many attempts. Wait a minute and try again.' });
+      const me = req.me!;
+      const title = finalTitle(f.modules);
+      const { cert, created } = await store.issueCertificate({ id: credentialId(), userId: me.id, courseId: FDE_COURSE.id, name: me.name, courseTitle: title, issuedAt: Date.now(), revokedAt: null, revokedBy: null });
+      if (created) await logActivity(me.id, `${me.name} earned the certificate for ${title} (${cert.id})`);
+      return res.status(created ? 201 : 200).json({ certificate: mineView(cert, FDE_COURSE.slug), created });
+    }
     const c = await store.getCourseBySlug(req.params.slug);
     if (!c || c.status === 'draft' || !c.body) return res.status(404).json({ error: 'Course not found' });
     const had = (await store.listCertificates({ userId: req.userId! })).find((x) => x.courseId === c.id);
@@ -612,7 +646,7 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
 
   app.get('/api/certificates/mine', requireUser, wrap(async (req, res) => {
     const store = await getStore();
-    const slugs = new Map((await store.listCourses()).map((c) => [c.id, c.slug]));
+    const slugs = new Map([[FDE_COURSE.id, FDE_COURSE.slug], ...(await store.listCourses()).map((c) => [c.id, c.slug] as [string, string])]);
     res.json({ certificates: (await store.listCertificates({ userId: req.userId! })).map((c) => mineView(c, slugs.get(c.courseId) ?? null)) });
   }));
 
@@ -628,7 +662,7 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
   app.get('/api/admin/certificates', requireUser, requireRole('admin'), wrap(async (_req, res) => {
     const store = await getStore();
     const users = new Map((await store.listAll()).map((r) => [r.user.id, r.user]));
-    const slugs = new Map((await store.listCourses()).map((c) => [c.id, c.slug]));
+    const slugs = new Map([[FDE_COURSE.id, FDE_COURSE.slug], ...(await store.listCourses()).map((c) => [c.id, c.slug] as [string, string])]);
     res.json({ certificates: (await store.listCertificates()).map((c) => ({ ...mineView(c, slugs.get(c.courseId) ?? null), email: users.get(c.userId)?.email ?? null, revokedBy: c.revokedBy ? users.get(c.revokedBy)?.name ?? null : null })) });
   }));
 

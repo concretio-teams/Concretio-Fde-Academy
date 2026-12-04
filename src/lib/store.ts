@@ -111,17 +111,9 @@ export const actions = {
     const next = cur.includes(idx) ? cur.filter((i) => i !== idx) : [...cur, idx];
     commit({ ...state, finalPractical: { ...state.finalPractical, [taskId]: next }, finalPracticalAt: { ...state.finalPracticalAt, [taskId]: Date.now() } });
   },
-  saveFinal(score: number, total: number, passMark: number) {
-    const pct = total ? Math.round((score / total) * 100) : 0;
-    const prev = state.final;
-    const passed = pct >= passMark || (prev?.passed ?? false);
-    commit(
-      {
-        ...state,
-        final: { score, total, passed, at: Date.now(), attempts: (prev?.attempts ?? 0) + 1 },
-      },
-      `Final assessment theory: ${score}/${total} (${pct}%)`,
-    );
+  /** Store the final exam result the server marked (the server keeps its own copy; this only updates the screen). */
+  setFinal(final: FinalState, score: number, total: number) {
+    commit({ ...state, final }, `Final assessment theory: ${score}/${total} (${total ? Math.round((score / total) * 100) : 0}%)`);
   },
   /** Result of the Salesforce exam. Same rules as the theory exam: the best score and a pass are never lost. */
   saveSfFinal(score: number, total: number, passMark: number) {

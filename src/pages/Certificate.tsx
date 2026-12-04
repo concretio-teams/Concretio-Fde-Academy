@@ -8,6 +8,8 @@ import { LOGO_FULL } from '../components/Sidebar';
 import { Button, LinkButton, PageHead } from '../ui';
 import { sfLevelStats } from './Salesforce';
 import { modules } from '../content';
+import { FDE_COURSE } from '../../shared/courses';
+import { CourseCertificate } from './Certificates';
 
 const longDate = (t: number) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -27,8 +29,12 @@ export function CertificatePage({ level }: { level?: string }) {
         </PageHead>
       );
     }
+    // A pass the server marked earns a credential anyone can verify. An older pass, marked in the browser, keeps
+    // this printable certificate with no credential ID until the learner retakes the exam.
+    if (f.server) return <CourseCertificate c={FDE_COURSE} back={{ href: href('final'), label: 'Back to the final assessment' }} />;
     return (
       <>
+        <div className="card notice noprint certwarn" role="note" style={{ marginBottom: 12 }}>This certificate has no credential ID, because you passed before exams were marked by the server. <a href={href('final')}>Retake the final assessment</a> to get one anyone can verify.</div>
         <div className="row noprint" style={{ marginBottom: 12, gap: 8 }}>
           <Button variant="primary" onClick={() => window.print()}>Print or save as PDF</Button>
           <LinkButton variant="ghost" href={href('progress')}>Back to my progress</LinkButton>

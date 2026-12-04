@@ -1,4 +1,5 @@
 import type { Goal, SfLevel, TimeBudget, Track } from './store';
+import { GOAL_LAST_MODULE } from '../../shared/fdeFinal';
 
 // Three starting points. Keep this short: the goal is to answer "where do I begin?" in ten seconds.
 export interface TrackInfo {
@@ -43,9 +44,9 @@ export const LEVELS: [string, string][] = [
 // Goals are nested on purpose: each one is a longer stretch of the same path, so nothing in a plan
 // depends on a module that the plan leaves out. A plan only decides what we recommend, never what is allowed.
 export const GOALS: { id: Goal; title: string; sub: string; lastModule: number }[] = [
-  { id: 'basics', title: 'Get comfortable with Claude Code', sub: 'The foundations: Modules 1 to 4.', lastModule: 4 },
-  { id: 'client', title: 'Use it on real client work', sub: 'Everything through production and client delivery: Modules 1 to 8.', lastModule: 8 },
-  { id: 'career', title: 'Grow along the FDE career tiers', sub: 'All 9 modules, plus the career tiers and exam path.', lastModule: 9 },
+  { id: 'basics', title: 'Get comfortable with Claude Code', sub: 'The foundations: Modules 1 to 4.', lastModule: GOAL_LAST_MODULE.basics },
+  { id: 'client', title: 'Use it on real client work', sub: 'Everything through production and client delivery: Modules 1 to 8.', lastModule: GOAL_LAST_MODULE.client },
+  { id: 'career', title: 'Grow along the FDE career tiers', sub: 'All 9 modules, plus the career tiers and exam path.', lastModule: GOAL_LAST_MODULE.career },
 ];
 
 export const TIMES: { id: TimeBudget; title: string; hoursPerWeek: number }[] = [

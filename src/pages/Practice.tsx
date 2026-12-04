@@ -4,9 +4,11 @@ import { ResourceItem } from '../components/GoDeeper';
 import { ExerciseView } from '../components/Exercises';
 import { Quiz, shuffle } from '../components/Quiz';
 import { finalLastModule } from '../lib/plan';
+import { ALL_MODULES } from '../../shared/fdeFinal';
 import { href } from '../lib/router';
 import { requiredSfItems } from '../lib/sfPath';
 import { actions, useProgress } from '../lib/store';
+import { Icon } from '../ui/icons';
 import { Badge, Button, Card, CopyButton, LinkButton, PageHead, Progress, Rich } from '../ui';
 
 const CATS: Record<string, string> = { all: 'All', command: 'Commands', workflow: 'Workflows', prompt: 'Prompts', security: 'Security', approach: 'Approach' };
@@ -221,6 +223,7 @@ export function FinalPage() {
   const last = finalLastModule(p); // the exam covers the learner's own path, not modules they were never recommended
   const [started, setStarted] = useState(false);
   const [sfStarted, setSfStarted] = useState(false);
+  const [mark, setMark] = useState<{ state: 'idle' | 'saving' | 'ok' | 'error'; error?: string }>({ state: 'idle' });
   const numOf = (id: string) => modules.find((m) => m.id === id)?.number ?? 0;
   const scoped = useMemo(() => fa ? {
     questions: fa.questions.filter((q) => numOf(q.module) <= last),
@@ -229,6 +232,18 @@ export function FinalPage() {
   const qs = useMemo(() => (scoped ? shuffle(scoped.questions) : []), [scoped, started]);
   const sfQs = useMemo(() => (sfx ? shuffle(sfx.questions) : []), [sfx, sfStarted]);
   if (!fa || !scoped) return <PageHead title="Final assessment" kicker="Final">The final assessment is being prepared.</PageHead>;
+  // The server marks the exam and keeps the result, so a pass (and its certificate) cannot be forged in the browser.
+  const submitFinal = (answers: number[]) => {
+    setMark({ state: 'saving' });
+    fetch('/api/fde/final', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answers: Object.fromEntries(qs.map((q, i) => [q.id, answers[i]])) }) })
+      .then(async (r) => {
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) return setMark({ state: 'error', error: j.error || `Your result was not saved (${r.status}). Retake the exam.` });
+        actions.setFinal(j.final, j.score, j.total);
+        setMark({ state: 'ok' });
+      })
+      .catch(() => setMark({ state: 'error', error: 'The server is not reachable, so your result was not saved. Check your connection and retake the exam.' }));
+  };
   const fin = p.final;
   const sfFin = p.sfFinal;
   const tasks = [...scoped.practical, ...(sfx?.practical ?? [])];
@@ -246,7 +261,7 @@ export function FinalPage() {
           ? `Part 1 is a ${scoped.questions.length}-question academy exam. Part 2 is a ${sfx.questions.length}-question Salesforce exam. Part 3 is ${tasks.length} practical tasks you complete in a real repository or sandbox and self-certify. Pass mark ${fa.passMark}%.`
           : `Part 1 is a ${scoped.questions.length}-question scenario exam (pass mark ${fa.passMark}%). Part 2 is ${tasks.length} practical task${tasks.length === 1 ? '' : 's'} you complete in a real repository and self-certify.`}
       </PageHead>
-      {last !== Infinity && <p className="small muted">The academy exam covers Modules 1 to {last}, the modules in your plan. {all ? '' : 'The rest are not tested.'}</p>}
+      {last < ALL_MODULES && <p className="small muted">The academy exam covers Modules 1 to {last}, the modules in your plan. {all ? '' : 'The rest are not tested.'}</p>}
       {certified && (
         <div className="hero" style={{ marginBottom: 18 }}>
           <div className="kicker">Certified</div>
@@ -255,11 +270,18 @@ export function FinalPage() {
         </div>
       )}
       <h2>Part 1: Theory exam {theoryPassed && <Badge tone="ok">Passed</Badge>}</h2>
-      {fin && <p className="muted small">Last attempt: {fin.score}/{fin.total} ({Math.round((fin.score / fin.total) * 100)}%), {fin.attempts} attempt(s).</p>}
+      {fin && <p className="muted small">{fin.server ? 'Best result' : 'Last attempt'}: {fin.score}/{fin.total} ({Math.round((fin.score / fin.total) * 100)}%), {fin.attempts} attempt(s).</p>}
+      {theoryPassed && !fin?.server && <div className="card notice" role="note">You passed before exams were marked by the server. Retake the exam to get a certificate with a credential ID that anyone can verify.</div>}
+      {theoryPassed && fin?.server && <p className="row"><LinkButton variant="primary" href={href('certificate', 'final')}><Icon name="award" size={16} />Get your certificate</LinkButton></p>}
       {!started ? (
-        <Button variant="primary" onClick={() => setStarted(true)}>{fin ? 'Retake exam' : 'Start exam'}</Button>
+        <Button variant="primary" onClick={() => { setMark({ state: 'idle' }); setStarted(true); }}>{fin ? 'Retake exam' : 'Start exam'}</Button>
       ) : (
-        <Quiz key={String(started)} questions={qs} mode="exam" passPct={fa.passMark} onFinish={(s, t) => actions.saveFinal(s, t, fa.passMark)} />
+        <>
+          <Quiz key={String(started)} questions={qs} mode="exam" passPct={fa.passMark} onFinish={(_s, _t, answers) => submitFinal(answers)} />
+          {mark.state === 'saving' && <p className="muted small" role="status">Saving your result...</p>}
+          {mark.state === 'ok' && <p className="small" role="status">Your result is saved.</p>}
+          {mark.state === 'error' && <div className="card notice" role="alert">{mark.error}</div>}
+        </>
       )}
       {sfx && (
         <>

@@ -1,7 +1,7 @@
 // Course catalog (the learner's home), course home, lesson reader, course quiz and the profile page.
 // The FDE Program is course 1: its card opens its own dashboard (#/fde), so nothing inside it changes.
 import { useEffect, useState } from 'react';
-import type { Course } from '../../shared/courses';
+import { FDE_COURSE, type Course } from '../../shared/courses';
 import type { CourseProgress } from '../../shared/progress';
 import { useApi } from '../lib/api';
 import { roleOf, useAuth, type AuthUser } from '../lib/auth';
@@ -378,12 +378,12 @@ export function ProfilePage() {
           <b>My certificates</b>
           {certs.state === 'ok' && certs.data.length === 0 && <span className="muted">None yet. Finish every lesson of a course and pass its quiz to earn one.</span>}
           {certs.state === 'ok' && certs.data.map((c) => (
-            <a key={c.id} className="mycourse" href={c.slug ? href('courses', c.slug, 'certificate') : href('verify', c.id)}>
+            <a key={c.id} className="mycourse" href={c.courseId === FDE_COURSE.id ? href('certificate', 'final') : c.slug ? href('courses', c.slug, 'certificate') : href('verify', c.id)}>
               <span><Icon name="award" size={16} /> {c.course}</span>
               <span className="row small"><span className="certcode">{c.id}</span>{c.status === 'revoked' && <Badge tone="warn">Revoked</Badge>}</span>
             </a>
           ))}
-          <span className="muted small">FDE Program and Salesforce certificates are on the FDE progress page.</span>
+          <span className="muted small">Salesforce level certificates are on the FDE progress page.</span>
         </div>
       </div>
     </div>

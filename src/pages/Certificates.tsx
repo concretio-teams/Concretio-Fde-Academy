@@ -20,7 +20,9 @@ export const verifyUrl = (id: string) => `${window.location.origin}/#/verify/${i
 /* ---------------- A learner's certificate for one course ---------------- */
 type Claim = { state: 'loading' } | { state: 'ok'; cert: MyCertificate; created: boolean } | { state: 'error'; error: string };
 
-export function CourseCertificate({ c }: { c: Course }) {
+/** back: where the back button goes; the course home by default (the FDE Program passes its final assessment page). */
+export function CourseCertificate({ c, back }: { c: Course; back?: { href: string; label: string } }) {
+  const backTo = back ?? { href: href('courses', c.slug), label: 'Back to the course' };
   const [res, setRes] = useState<Claim>({ state: 'loading' });
   useEffect(() => {
     let live = true;
@@ -41,7 +43,7 @@ export function CourseCertificate({ c }: { c: Course }) {
     return (
       <PageHead kicker="Certificate" title={c.title}>
         {res.error}
-        <span className="row" style={{ marginTop: 12 }}><LinkButton variant="primary" href={href('courses', c.slug)}>Back to the course</LinkButton></span>
+        <span className="row" style={{ marginTop: 12 }}><LinkButton variant="primary" href={backTo.href}>{backTo.label}</LinkButton></span>
       </PageHead>
     );
   }
@@ -55,7 +57,7 @@ export function CourseCertificate({ c }: { c: Course }) {
         <Button variant="primary" onClick={() => window.print()} disabled={cert.status === 'revoked'}>Print or save as PDF</Button>
         <CopyButton text={url} className="btn" label="Copy verify link" />
         <LinkButton variant="ghost" href={href('verify', cert.id)}>Open verify page</LinkButton>
-        <LinkButton variant="ghost" href={href('courses', c.slug)}>Back to the course</LinkButton>
+        <LinkButton variant="ghost" href={backTo.href}>{backTo.label}</LinkButton>
       </div>
       <div className={`cert${cert.status === 'revoked' ? ' revoked' : ''}`} role="img" aria-label={`Certificate of completion for ${cert.name}, ${cert.course}`}>
         <div className="certin">
