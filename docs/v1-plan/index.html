@@ -72,10 +72,60 @@ footer{padding:20px max(5vw,16px) 40px;color:var(--mut);font-size:14px;border-to
 @media(max-width:860px){.grid2{grid-template-columns:1fr}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}
   ol.first li{grid-template-columns:36px minmax(0,1fr)}ol.first .when{grid-column:2;text-align:left}}
+
+/* view switch and the Zoho style ticket board */
+.views{position:sticky;top:0;z-index:30;display:flex;gap:4px;padding:8px max(5vw,16px);background:var(--bg);border-bottom:1px solid var(--line)}
+.views a{padding:7px 14px;border-radius:99px;text-decoration:none;color:var(--mut);font-weight:600;font-size:14px}
+.views a[aria-current=page]{background:var(--g);color:#fff}
+[hidden]{display:none!important}
+.tk-top{display:flex;flex-wrap:wrap;gap:12px;align-items:end;justify-content:space-between;margin-bottom:14px}
+.tk-sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:14px 0 18px}
+.tk-sum div{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.tk-sum small{display:block;color:var(--mut);font-size:13px}.tk-sum b{font:700 22px "Inter Tight",sans-serif}
+.tk-bar{height:8px;border-radius:99px;background:var(--soft);overflow:hidden;margin-top:6px}.tk-bar i{display:block;height:100%;background:#1d7f4e;transition:width .2s}
+.tk-filters{display:flex;flex-wrap:wrap;gap:8px}
+.tk-filters input,.tk-filters select{font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px}
+.tk-list{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.tk-head,.tk-row{display:grid;grid-template-columns:44px 110px minmax(0,1fr) 120px 92px 150px 120px;align-items:center;gap:8px;padding:0 12px}
+.tk-head{background:var(--soft);font-size:12px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;min-height:38px}
+.tk-row{border-top:1px solid var(--line);min-height:52px}
+.tk-row.parent{background:var(--soft);font-weight:600}
+.tk-row.done .tk-name{text-decoration:line-through;color:var(--mut)}
+.tk-row label.cb{display:grid;place-items:center;width:44px;height:44px;cursor:pointer}
+.tk-row input[type=checkbox]{width:18px;height:18px;accent-color:#1d7f4e;cursor:pointer}
+.tk-id{font:500 13px ui-monospace,Consolas,monospace;color:#1b6fc2;white-space:nowrap}
+.tk-name{display:flex;align-items:center;gap:8px;min-width:0;background:none;border:0;padding:8px 0;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.tk-name span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tk-name .chev{flex:none;width:18px;color:var(--mut);transition:transform .15s}
+.tk-row[aria-expanded=true] .chev{transform:rotate(90deg)}
+.tk-name .ac{flex:none;font-size:12px;color:var(--mut);font-weight:500}
+.pill{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap}
+.st-open{background:#e3f3e6;color:#1d6b33}.st-review{background:#fff1d1;color:#7a4f00}.st-done{background:#dfe7f5;color:#20407a}
+.pr-high{color:#c0392b;font-weight:600}.pr-medium{color:#b7791f;font-weight:600}
+.tk-date,.tk-owner{font-size:14px;color:var(--mut);white-space:nowrap}
+.tk-detail{border-top:1px dashed var(--line);padding:12px 16px 16px 60px;background:var(--bg)}
+.tk-detail p{color:var(--mut);margin:0 0 8px}
+.tk-ac{list-style:none;padding:0;margin:6px 0 0;display:grid;gap:4px}
+.tk-ac label{display:flex;gap:10px;align-items:flex-start;cursor:pointer;padding:4px 0}
+.tk-ac input{margin-top:3px;width:17px;height:17px;accent-color:#1d7f4e;flex:none}
+.tk-ac input:checked+span{color:var(--mut);text-decoration:line-through}
+.tk-note{font-size:13px;color:var(--mut);margin-top:10px}
+.tk-reset{font:inherit;font-size:14px;border:1px solid var(--line);background:none;color:var(--ink);border-radius:8px;padding:8px 12px;min-height:44px;cursor:pointer}
+@media(max-width:900px){
+  .tk-head{display:none}
+  .tk-row{grid-template-columns:44px minmax(0,1fr) auto;grid-template-areas:"cb name st" "cb meta meta";row-gap:0;padding:6px 10px}
+  .tk-row>.cb{grid-area:cb}.tk-row>.tk-name{grid-area:name}.tk-row>.tk-st{grid-area:st}
+  .tk-row>.tk-id,.tk-row>.tk-pr,.tk-row>.tk-date,.tk-row>.tk-owner{display:none}
+  .tk-row>.tk-meta{grid-area:meta;display:block;font-size:13px;color:var(--mut);padding-bottom:6px}
+  .tk-detail{padding-left:16px}
+}
+.tk-meta{display:none}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
+<nav class="views" aria-label="Views"><a href="#plan" id="v-plan">Plan</a><a href="#tickets" id="v-tickets">Tickets</a></nav>
+<div id="view-plan">
 
 <header class="band top">
   <div class="wrap">
@@ -189,6 +239,32 @@ footer{padding:20px max(5vw,16px) 40px;color:var(--mut);font-size:14px;border-to
 
 <footer><div class="wrap">Plan only. Source: <code>docs/v1-plan/</code> on branch <code>docs/v1-plan</code>, based on <code>main</code>. The longer-term direction comes from the Concept A mockup.</div></footer>
 
+</div>
+
+<div id="view-tickets" hidden>
+<section class="band">
+  <div class="wrap">
+    <div class="tk-top">
+      <div>
+        <h1 style="font-size:clamp(28px,3.6vw,40px)">Tickets: Learning Platform v1</h1>
+        <p class="lead" style="margin:0">Zoho Projects, InHouse project, General task list. Tick a ticket or an acceptance criterion as it is done.</p>
+      </div>
+      <button class="tk-reset" id="tk-reset" type="button">Reset my ticks</button>
+    </div>
+    <div class="tk-sum" id="tk-sum"></div>
+    <div class="tk-filters">
+      <input id="tk-q" type="search" placeholder="Search tickets" aria-label="Search tickets">
+      <select id="tk-st" aria-label="Status"><option value="">All statuses</option><option value="open">Open</option><option value="review">In review</option><option value="done">Done</option></select>
+      <select id="tk-ph" aria-label="Phase"><option value="">All phases</option><option value="1">Phase 1: onboarding gate</option><option value="2">Phase 2: certificates and insights</option></select>
+    </div>
+    <div class="tk-list" style="margin-top:12px" role="list" aria-label="Tickets">
+      <div class="tk-head" aria-hidden="true"><span></span><span>ID</span><span>Task name</span><span>Status</span><span>Priority</span><span>Start to due</span><span>Owner</span></div>
+      <div id="tk-rows"></div>
+    </div>
+    <p class="tk-note">Ticks are saved in this browser only, so each viewer keeps their own. The status column shows the status in Zoho on 4 Dec 2026; a ticked ticket shows as Done here.</p>
+  </div>
+</section>
+</div>
 <script>
 {
   const days=[['Mon','7'],['Tue','8'],['Wed','9'],['Thu','10'],['Fri','11'],['Mon','14'],['Tue','15'],['Wed','16'],['Thu','17'],['Fri','18'],['Mon','21'],['Tue','22'],['Wed','23'],['Thu','24']];
@@ -229,6 +305,100 @@ footer{padding:20px max(5vw,16px) 40px;color:var(--mut);font-size:14px;border-to
   t+='<tr class="tot"><td>Committed</td><td class="n">'+sum(1)+'</td><td class="n">'+sum(2)+'</td><td class="n">'+sum(3)+'</td><td class="n">'+(sum(1)+sum(2)+sum(3))+'</td></tr>';
   t+='<tr><td>Available</td><td class="n">14</td><td class="n">14</td><td class="n">14</td><td class="n">42</td></tr>';
   document.getElementById('eff').innerHTML=t;
+}
+</script>
+
+<script>
+{
+  const T=[
+    {id:'IN3-T550',parent:true,name:'Learning Platform v1: roles, admin courses, certificates, insights (deadline 24 Dec)',st:'open',pr:'high',s:'7 Dec',e:'24 Dec',o:'Rajnish Kumar',ph:0,
+     d:'Turn the FDE Academy into a learning platform with roles and many courses. FDE becomes one course on it. Built from main only; RBAC built from scratch.',
+     ac:['An employee can sign in, see Onboarding and FDE in the catalog, and complete a course','An admin publishes a new course with no code deploy','Each role sees only its own pages and data, enforced on the server','A certificate is issued on completion and verifies at a public link','Learner, manager and admin insights match seeded test data','Existing FDE lessons, quizzes, Salesforce path, cohort page and saved progress keep working','CI green: typecheck, build, test:api']},
+    {id:'IN3-T551',name:'1. RBAC from scratch: roles Admin, Manager, Learner with server checks',st:'review',pr:'high',s:'7 Dec',e:'8 Dec',o:'Unassigned',ph:1,
+     d:'Built on branch feat/rbac-roles, not merged. Also added: members and roles page with invites, account status, activity log, notifications and profile menu.',
+     ac:['A new account is a learner','A learner gets 403 on every /api/admin route, even when calling the API directly','An admin can make someone a manager and assign reports; the manager sees only those reports','An admin cannot demote themselves or an ADMIN_EMAILS account','Changing a role takes effect on the next request with no sign out','Existing users, sessions and progress keep working after the migration','npm run typecheck and npm run test:api pass, with new role checks']},
+    {id:'IN3-T552',name:'2. Courses as data: courses table, FDE registered as course 1',st:'open',pr:'high',s:'9 Dec',e:'11 Dec',o:'Unassigned',ph:1,
+     d:'The platform holds many courses. FDE content stays in code and is registered as course 1, so existing progress stays valid.',
+     ac:['GET /api/courses returns FDE plus any published admin course; drafts are visible to admins only','An existing learner\'s FDE progress is identical before and after','A learner cannot read a draft course by slug (404)','Typecheck and test:api pass with new course cases']},
+    {id:'IN3-T553',name:'3. Course catalog, course home, profile page and role based menu',st:'open',pr:'high',s:'8 Dec',e:'10 Dec',o:'Unassigned',ph:1,
+     d:'After sign in, a person lands on a catalog of courses and opens FDE or Onboarding. The menu matches their role.',
+     ac:['A learner sees only published courses and no admin or team links','A manager sees My team; an admin sees all admin links','Opening FDE from the catalog lands on the existing FDE dashboard with progress intact','Pages work on a phone (360px wide) and in dark and light theme']},
+    {id:'IN3-T554',name:'4. Admin course builder: lessons, quiz, draft and publish',st:'open',pr:'high',s:'11 Dec',e:'14 Dec',o:'Unassigned',ph:1,
+     d:'An admin creates and publishes a course in the browser, with no developer and no deploy. Text, code and links only in v1.',
+     ac:['An admin creates a course with 3 lessons and a 5 question quiz, publishes it, and a learner sees it within one refresh','A manager or learner gets 403 on every course write API','Invalid input (empty title, quiz with no correct answer) is refused with a clear message','Editing a published course does not wipe learner progress on it','Typecheck and test:api pass with builder cases']},
+    {id:'IN3-T555',name:'5. Onboarding course content entered on staging',st:'open',pr:'high',s:'14 Dec',e:'14 Dec',o:'Content owner (to name)',ph:1,
+     d:'Onboarding content must be written by Fri 11 Dec. Suggested owner: HR or the people team.',
+     ac:['The content owner is named by Mon 7 Dec','The Onboarding course is entered through the builder on staging and published','One person outside the team completes it end to end on staging']},
+    {id:'IN3-T556',name:'6. Onboarding launch: QA role matrix, backup, migrate, release (gate Tue 15 Dec)',st:'open',pr:'high',s:'15 Dec',e:'15 Dec',o:'Unassigned',ph:1,
+     d:'Phase 1 goes live so employees can start onboarding.',
+     ac:['Role matrix passes with no unexpected access','Backup taken and restorable before the migration','On production, an employee signs in, sees Onboarding and FDE, and starts onboarding','Existing learners keep their FDE progress','Rollback steps written down before release']},
+    {id:'IN3-T557',name:'7. Certificate generation with public verify page',st:'open',pr:'medium',s:'16 Dec',e:'17 Dec',o:'Unassigned',ph:2,
+     d:'A learner who completes a course gets a certificate anyone can verify.',
+     ac:['Completing a course issues exactly one certificate; claiming twice returns the same one','Claiming without completion is refused','/verify/:id shows valid, revoked or not found, never email or scores','Only admins can revoke','Existing FDE and Salesforce certificates still work']},
+    {id:'IN3-T558',name:'8. Learner insights: my insights, team view, org view and CSV',st:'open',pr:'medium',s:'18 Dec',e:'21 Dec',o:'Unassigned',ph:2,
+     d:'More insight tracking for learners, managers and admins.',
+     ac:['Every number on the three views matches a seeded set of test events','A manager sees only direct reports in the UI and in the API','Managers never see a learner\'s quiz answers','The heartbeat stops when the tab is hidden','Cut first if the plan slips: team and org views']}
+  ];
+  const KEY='v1-ticket-ticks';
+  let ticks={};try{ticks=JSON.parse(localStorage.getItem(KEY)||'{}')||{}}catch(e){ticks={}}
+  const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(ticks))}catch(e){}};
+  const open=new Set();
+  const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const ST={open:'Open',review:'In review',done:'Done'};
+  const status=t=>ticks[t.id]?'done':t.st;
+  const acDone=t=>t.ac.filter((_,i)=>ticks[t.id+'#'+i]).length;
+  const q=document.getElementById('tk-q'),fs=document.getElementById('tk-st'),fp=document.getElementById('tk-ph'),rows=document.getElementById('tk-rows'),sum=document.getElementById('tk-sum');
+
+  function render(){
+    const n=q.value.trim().toLowerCase();
+    const list=T.filter(t=>(!n||(t.id+' '+t.name).toLowerCase().includes(n))&&(!fs.value||status(t)===fs.value)&&(!fp.value||String(t.ph)===fp.value||t.parent));
+    rows.innerHTML=list.map(t=>{
+      const st=status(t),x=open.has(t.id),a=acDone(t);
+      const head='<div class="tk-row'+(t.parent?' parent':'')+(st==='done'?' done':'')+'" role="listitem" aria-expanded="'+x+'">'
+        +'<label class="cb" title="Mark '+esc(t.id)+' done"><input type="checkbox" data-t="'+esc(t.id)+'"'+(ticks[t.id]?' checked':'')+' aria-label="'+esc(t.id)+' done"></label>'
+        +'<span class="tk-id">'+esc(t.id)+'</span>'
+        +'<button type="button" class="tk-name" data-x="'+esc(t.id)+'" aria-expanded="'+x+'"><svg class="chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span>'+esc(t.name)+'</span><em class="ac">'+a+'/'+t.ac.length+'</em></button>'
+        +'<span class="tk-st"><span class="pill st-'+st+'">'+ST[st]+'</span></span>'
+        +'<span class="tk-pr pr-'+t.pr+'">'+(t.pr[0].toUpperCase()+t.pr.slice(1))+'</span>'
+        +'<span class="tk-date">'+esc(t.s)+' to '+esc(t.e)+'</span>'
+        +'<span class="tk-owner">'+esc(t.o)+'</span>'
+        +'<span class="tk-meta">'+esc(t.id)+', '+esc(t.s)+' to '+esc(t.e)+', '+esc(t.o)+'</span>'
+        +'</div>';
+      const body=x?'<div class="tk-detail"><p>'+esc(t.d)+'</p><b style="font-size:14px">Acceptance criteria</b><ul class="tk-ac">'
+        +t.ac.map((c,i)=>'<li><label><input type="checkbox" data-a="'+esc(t.id+'#'+i)+'"'+(ticks[t.id+'#'+i]?' checked':'')+'><span>'+esc(c)+'</span></label></li>').join('')
+        +'</ul></div>':'';
+      return head+body;
+    }).join('')||'<p style="padding:16px;color:var(--mut)">No ticket matches these filters.</p>';
+    const subs=T.filter(t=>!t.parent),done=subs.filter(t=>status(t)==='done').length;
+    const acAll=T.reduce((s,t)=>s+t.ac.length,0),acD=T.reduce((s,t)=>s+acDone(t),0);
+    const pct=Math.round(done/subs.length*100);
+    sum.innerHTML='<div><small>Subtasks done</small><b>'+done+' of '+subs.length+'</b><div class="tk-bar"><i style="width:'+pct+'%"></i></div></div>'
+      +'<div><small>Criteria met</small><b>'+acD+' of '+acAll+'</b><div class="tk-bar"><i style="width:'+Math.round(acD/acAll*100)+'%"></i></div></div>'
+      +'<div><small>In review</small><b>'+subs.filter(t=>status(t)==='review').length+'</b></div>'
+      +'<div><small>Open</small><b>'+subs.filter(t=>status(t)==='open').length+'</b></div>';
+  }
+  rows.addEventListener('change',e=>{
+    const el=e.target;if(!(el instanceof HTMLInputElement))return;
+    const k=el.dataset.t||el.dataset.a;if(!k)return;
+    if(el.checked)ticks[k]=Date.now();else delete ticks[k];
+    save();render();
+  });
+  rows.addEventListener('click',e=>{
+    const b=e.target.closest('[data-x]');if(!b)return;
+    const id=b.dataset.x;open.has(id)?open.delete(id):open.add(id);render();
+  });
+  [q,fs,fp].forEach(el=>el.addEventListener('input',render));
+  document.getElementById('tk-reset').addEventListener('click',()=>{ticks={};save();render();});
+
+  const vp=document.getElementById('view-plan'),vt=document.getElementById('view-tickets');
+  function route(){
+    const t=location.hash==='#tickets';
+    vp.hidden=t;vt.hidden=!t;
+    document.getElementById('v-plan').setAttribute('aria-current',t?'false':'page');
+    document.getElementById('v-tickets').setAttribute('aria-current',t?'page':'false');
+    if(t)render();
+  }
+  window.addEventListener('hashchange',route);route();
 }
 </script>
 </body>
