@@ -406,8 +406,9 @@ footer{padding:20px max(5vw,16px) 40px;color:var(--mut);font-size:14px;border-to
      d:'npm run seed:demo. Local and staging only; refuses production. Commit 6749f24.',
      ok:[0,1,2],ok_by:'done',
      ac:['1 admin, 3 managers, 16 learners with progress, quiz passes and fails, stalled people and pending invites','Running it again updates the same people and duplicates nothing','Refuses on production, on hosted platforms, or a remote database unless --allow-remote']},
-    {id:'IN3-T558',name:'8. Learner insights: my insights, team view, org view and CSV',st:'open',pr:'medium',s:'18 Dec',e:'21 Dec',o:'Unassigned',ph:2,
-     d:'More insight tracking for learners, managers and admins.',
+    {id:'IN3-T558',name:'8. Learner insights: my insights, team view, org view and CSV',st:'review',pr:'medium',s:'18 Dec',e:'21 Dec',o:'Rajnish Kumar',ph:2,
+     d:'More insight tracking for learners, managers and admins. Built 4 Dec on branch feat/insights (commit bc96e98), not merged: learning events with a 30 second heartbeat that stops when the tab is hidden, Insights page with Me, My team and Organisation views, course funnel and CSV export. Also fixed: managers were sent the options learners picked in FDE quizzes. 28 new API checks (216 in all).',
+     ok:[0,1,2,3],
      ac:['Every number on the three views matches a seeded set of test events','A manager sees only direct reports in the UI and in the API','Managers never see a learner\'s quiz answers','The heartbeat stops when the tab is hidden','Cut first if the plan slips: team and org views']}
   ];
   const KEY='v1-ticket-ticks';
