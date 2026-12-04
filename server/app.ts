@@ -122,7 +122,7 @@ async function afterJoin(user: UserRecord, inv: Awaited<ReturnType<typeof applyI
     await store.deleteInvite(user.email);
     const notes: Note[] = [];
     if (inv.invitedBy) notes.push({ userId: inv.invitedBy, text: `${user.name} accepted your invite and joined as ${ROLE_NAME[inv.role]}.`, link: '#/users' });
-    if (inv.managerId) notes.push({ userId: inv.managerId, text: `${user.name} now reports to you.`, link: '#/admin' });
+    if (inv.managerId) notes.push({ userId: inv.managerId, text: `${user.name} now reports to you.`, link: '#/' });
     await notify(notes);
     await logActivity(user.id, `${user.name} (${user.email}) joined from an invite as ${ROLE_NAME[inv.role]}`);
   } else await logActivity(user.id, `${user.name} (${user.email}) joined as ${ROLE_NAME[roleOf(user)]}`);
@@ -132,7 +132,7 @@ async function afterJoin(user: UserRecord, inv: Awaited<ReturnType<typeof applyI
 const ROLE_NAME: Record<Role, string> = { admin: 'Admin', manager: 'Manager', learner: 'Learner' };
 const ROLE_GAIN: Record<Role, string> = {
   admin: 'You can now manage members, roles and teams.',
-  manager: 'You now have a My team page with the progress of your direct reports.',
+  manager: 'Your Home is now your team dashboard with the progress of your direct reports.',
   learner: 'Admin and team pages are no longer shown to you.',
 };
 
@@ -430,7 +430,7 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
     if (from !== role) {
       await store.setRole(target.id, role);
       await logActivity(req.me!.id, `${req.me!.name} changed the role of ${target.name} from ${ROLE_NAME[from]} to ${ROLE_NAME[role]}`);
-      await notify([{ userId: target.id, text: `${req.me!.name} changed your role to ${ROLE_NAME[role]}. ${ROLE_GAIN[role]}`, link: role === 'learner' ? '#/' : '#/admin' }]);
+      await notify([{ userId: target.id, text: `${req.me!.name} changed your role to ${ROLE_NAME[role]}. ${ROLE_GAIN[role]}`, link: '#/' }]);
     }
     res.json({ user: publicUser({ ...target, role }) });
   }));
@@ -454,9 +454,9 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
       if (raw) {
         const mgr = await store.findById(raw);
         notes.push({ userId: target.id, text: `You now report to ${mgr?.name ?? 'a new manager'}.`, link: '#/' });
-        notes.push({ userId: raw, text: `${target.name} now reports to you.`, link: '#/admin' });
+        notes.push({ userId: raw, text: `${target.name} now reports to you.`, link: '#/' });
       } else notes.push({ userId: target.id, text: 'You no longer have a manager set.', link: '#/' });
-      if (before) notes.push({ userId: before, text: `${target.name} no longer reports to you.`, link: '#/admin' });
+      if (before) notes.push({ userId: before, text: `${target.name} no longer reports to you.`, link: '#/' });
       await notify(notes);
       const mgrName = raw ? (await store.findById(raw))?.name : null;
       await logActivity(req.me!.id, mgrName ? `${req.me!.name} set ${target.name} to report to ${mgrName}` : `${req.me!.name} removed the manager of ${target.name}`);
@@ -512,7 +512,7 @@ export function createApp(opts: { google?: GoogleClient } = {}) {
     await store.saveProgress(req.userId!, data);
     if (passed && !old?.passed) {
       const me = await store.findById(req.userId!);
-      if (me?.managerId) await notify([{ userId: me.managerId, text: `${me.name} passed the quiz of ${c.title} (${score} of ${quiz.length}).`, link: '#/admin' }]);
+      if (me?.managerId) await notify([{ userId: me.managerId, text: `${me.name} passed the quiz of ${c.title} (${score} of ${quiz.length}).`, link: '#/' }]);
     }
     res.json({ score, total: quiz.length, passMark: c.body.passMark, passed, results, progress: data.courses[c.id] });
   }));

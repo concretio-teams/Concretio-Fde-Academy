@@ -123,7 +123,7 @@ export function AdminPage() {
   useEffect(() => { setCopied(false); }, [sel]);
 
   const team = roleOf(auth.user) === 'manager';
-  const title = team ? 'My team' : 'Cohort progress';
+  const title = team ? 'FDE detail: my team' : 'FDE detail';
   if (auth.status !== 'user') return <PageHead title={title}>Sign in with an admin or manager account to see this page.</PageHead>;
   if (err) return <PageHead title={title}>{err === 'Not allowed for your role' ? 'This page is for admins and managers. Ask an admin to change your role.' : err}</PageHead>;
   if (!rows) return <PageHead title={title}>Loading...</PageHead>;
@@ -155,8 +155,8 @@ export function AdminPage() {
   return (
     <div className="admwide">
       <PageHead kicker={team ? 'Manager' : 'Admin'} title={title}>{team
-        ? 'Your direct reports only. Search and filter them, see where each one is at a glance, and click a row for the full detail.'
-        : 'Search and filter learners, see where each one is at a glance, and click a row for the full detail.'}</PageHead>
+        ? 'FDE Program progress of your direct reports, module by module. Click a row for the full detail.'
+        : 'FDE Program progress of every learner, module by module. Filter, export, and click a row for the full detail.'}</PageHead>
       {team && table.length === 0 && <div className="admempty">No one reports to you yet. An admin sets who reports to you on the Teams tab of Members and roles.</div>}
 
       <div className="admtiles">

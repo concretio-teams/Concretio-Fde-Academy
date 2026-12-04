@@ -1,46 +1,19 @@
-// Course catalog, course home, lesson reader, course quiz and the profile page.
+// Course catalog (the learner's home), course home, lesson reader, course quiz and the profile page.
 // The FDE Program is course 1: its card opens its own dashboard (#/fde), so nothing inside it changes.
 import { useEffect, useState } from 'react';
 import type { Course } from '../../shared/courses';
 import type { CourseProgress } from '../../shared/progress';
+import { useApi } from '../lib/api';
 import { roleOf, useAuth, type AuthUser } from '../lib/auth';
+import { coursePct, fdeLastAt, shortTitle, type CourseCard } from '../lib/people';
 import { href } from '../lib/router';
-import { overall } from '../lib/stats';
+import { nextAction, overall } from '../lib/stats';
 import { actions, useProgress } from '../lib/store';
 import { Badge, Button, LinkButton, PageHead, Progress, Rich } from '../ui';
 import { Icon } from '../ui/icons';
 
-interface CourseCard { id: string; slug: string; title: string; summary: string; status: Course['status']; builtin: boolean; lessons: number | null; questions: number | null; updatedAt: number; publishedAt: number | null }
-
-type Load<T> = { state: 'loading' } | { state: 'error'; error: string } | { state: 'ok'; data: T };
-
-/** GET a JSON API route; returns a loading, error or ok state for the page. */
-function useApi<T>(url: string, pick: (j: any) => T): Load<T> {
-  const [s, set] = useState<Load<T>>({ state: 'loading' });
-  useEffect(() => {
-    let live = true;
-    set({ state: 'loading' });
-    fetch(url, { credentials: 'same-origin' })
-      .then(async (r) => {
-        const j = await r.json().catch(() => ({}));
-        if (!live) return;
-        if (!r.ok) set({ state: 'error', error: r.status === 404 ? 'not-found' : j.error || `Could not load (${r.status})` });
-        else set({ state: 'ok', data: pick(j) });
-      })
-      .catch(() => live && set({ state: 'error', error: 'The server is not reachable. Check your connection and refresh.' }));
-    return () => { live = false; };
-  }, [url]);
-  return s;
-}
-
-/** Percent done of an admin-made course: each lesson counts once, the quiz (if any) counts as one more step. */
-export function coursePct(c: Pick<CourseCard, 'lessons' | 'questions'>, p: CourseProgress | undefined, lessonIds?: string[]) {
-  const lessons = c.lessons ?? 0;
-  const steps = lessons + (c.questions ? 1 : 0);
-  if (!steps || !p) return 0;
-  const done = (lessonIds ? lessonIds.filter((id) => p.lessons[id]).length : Math.min(Object.keys(p.lessons).length, lessons)) + (c.questions && p.quiz?.passed ? 1 : 0);
-  return Math.round((done / steps) * 100);
-}
+export { coursePct };
+export type { CourseCard };
 
 const STATUS_TONE = { draft: 'warn', published: 'ok', archived: undefined } as const;
 const STATUS_LABEL = { draft: 'Draft', published: 'Published', archived: 'Archived' } as const;
@@ -71,8 +44,33 @@ export function useMenuCourses(enabled: boolean): CourseCard[] {
   return list;
 }
 
-/* ---------------- Catalog ---------------- */
-export function CatalogPage() {
+const FDE_FALLBACK: CourseCard = { id: 'fde', slug: 'fde', title: 'FDE Program', summary: 'AI assisted engineering with Claude Code.', status: 'published', builtin: true, lessons: null, questions: null, updatedAt: 0, publishedAt: 0 };
+export const greeting = (name?: string) => {
+  const h = new Date().getHours();
+  const first = name?.split(' ')[0];
+  return `${h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'}${first ? `, ${first}` : ''}`;
+};
+
+function CourseTile({ c, pct, i }: { c: CourseCard; pct: number; i: number }) {
+  return (
+    <a className="card click coursecard" href={c.builtin ? '#/fde' : href('courses', c.slug)} style={{ ['--i' as string]: i }}>
+      <div className="row cc-top">
+        <span className="cc-icon" aria-hidden="true"><Icon name={c.builtin ? 'award' : 'book'} /></span>
+        {c.status !== 'published' && <Badge tone={STATUS_TONE[c.status]}>{STATUS_LABEL[c.status]}</Badge>}
+        {pct === 100 && <Badge tone="ok">Done</Badge>}
+      </div>
+      <h3>{c.builtin ? 'FDE Program' : shortTitle(c.title)}</h3>
+      <p className="muted cc-sum">{c.summary || 'No summary yet.'}</p>
+      <div className="cc-meta muted">
+        {c.builtin ? '9 modules, playground, assignments and a final' : `${c.lessons ?? 0} lesson${c.lessons === 1 ? '' : 's'}${c.questions ? `, quiz of ${c.questions}` : ''}`}
+      </div>
+      <div className="cc-prog"><Progress value={pct} tone={pct === 100 ? 'ok' : undefined} /><span>{pct === 100 ? 'Done' : pct ? `${pct}%` : 'Not started'}</span></div>
+    </a>
+  );
+}
+
+/* ---------------- Catalog: the learner's home, and My learning for managers and admins ---------------- */
+export function CatalogPage({ home = false }: { home?: boolean }) {
   const p = useProgress();
   const auth = useAuth();
   const admin = roleOf(auth.user) === 'admin';
@@ -81,41 +79,73 @@ export function CatalogPage() {
   const fde = overall(p).pct;
 
   // With no API (static hosting), the FDE course still works from this browser.
-  const list: CourseCard[] = res.state === 'ok' ? res.data
-    : [{ id: 'fde', slug: 'fde', title: 'FDE Program', summary: 'AI assisted engineering with Claude Code.', status: 'published', builtin: true, lessons: null, questions: null, updatedAt: 0, publishedAt: 0 }];
+  const list: CourseCard[] = res.state === 'ok' ? res.data : [FDE_FALLBACK];
+  const mine = (c: CourseCard) => (c.builtin ? fde : coursePct(c, p.courses[c.id]));
+  const lastAt = (c: CourseCard) => {
+    if (c.builtin) return fdeLastAt(p);
+    const cp = p.courses[c.id];
+    return cp ? Math.max(0, cp.quiz?.at ?? 0, ...Object.values(cp.lessons)) : 0;
+  };
   const n = q.trim().toLowerCase();
   const shown = list.filter((c) => !n || (c.title + ' ' + c.summary).toLowerCase().includes(n));
-  const mine = (c: CourseCard) => (c.builtin ? fde : coursePct(c, p.courses[c.id]));
+  const inProgress = shown.filter((c) => { const v = mine(c); return (v > 0 || lastAt(c) > 0) && v < 100; }).sort((a, b) => lastAt(b) - lastAt(a));
+  const done = shown.filter((c) => mine(c) === 100);
+  const fresh = shown.filter((c) => !inProgress.includes(c) && !done.includes(c));
+
+  // The one thing to do next: the course touched last, else the first one not started.
+  const pick = inProgress[0] ?? fresh.find((c) => c.status === 'published');
+  let hero: { title: string; step: string; href: string; pct: number; cta: string } | null = null;
+  if (pick && !n) {
+    const pct = mine(pick);
+    if (pick.builtin) {
+      const nx = nextAction(p);
+      hero = { title: 'FDE Program', step: p.profile.done ? `${nx.verb}: ${nx.target}` : 'Answer three short questions and get your plan', href: p.profile.done ? nx.href : '#/fde', pct, cta: pct || p.profile.done ? 'Continue' : 'Start' };
+    } else {
+      const cp = p.courses[pick.id];
+      const lessonsDone = cp ? Object.keys(cp.lessons).length : 0;
+      const total = pick.lessons ?? 0;
+      hero = {
+        title: shortTitle(pick.title), href: href('courses', pick.slug), pct,
+        step: lessonsDone >= total && pick.questions ? (cp?.quiz ? `Quiz: best ${cp.quiz.best} of ${cp.quiz.total}, not passed yet` : 'All lessons done. Take the quiz.') : `${lessonsDone} of ${total} lesson${total === 1 ? '' : 's'} done`,
+        cta: lessonsDone ? 'Continue' : 'Start',
+      };
+    }
+  }
+  let k = 0;
+  const section = (title: string, items: CourseCard[], note?: string) => items.length > 0 && (
+    <section className="dsec">
+      <div className="dsec-head"><h2>{title} <span className="count">{items.length}</span></h2>{note && <span className="muted small">{note}</span>}</div>
+      <div className="grid c3">{items.map((c) => <CourseTile key={c.id} c={c} pct={mine(c)} i={k++} />)}</div>
+    </section>
+  );
 
   return (
-    <div className="stack">
-      <PageHead kicker="Concretio Academy" title={auth.user?.name ? `Welcome, ${auth.user.name.split(' ')[0]}` : 'Your courses'}>Every course open to you. Pick one to start or carry on where you left off.</PageHead>
+    <div className="stack page-gap">
+      <PageHead kicker={home ? 'Concretio Academy' : 'My learning'} title={home ? greeting(auth.user?.name) : 'My courses'}>
+        {home ? 'Pick up where you left off, or start something new.' : 'Every course open to you, with your progress.'}
+      </PageHead>
       {res.state === 'error' && <p className="muted">Could not load the full list: {res.error} Showing the FDE Program only.</p>}
-      <div className="row">
-        <input className="input catq" type="search" placeholder="Search courses" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search courses" />
-        {admin && <span className="muted catnote">Admins also see drafts and archived courses here.</span>}
-      </div>
-      {res.state === 'loading' && <p className="muted">Loading courses...</p>}
-      <div className="grid c2">
-        {shown.map((c) => {
-          const pct = mine(c);
-          return (
-            <a key={c.id} className="card click coursecard" href={c.builtin ? '#/fde' : href('courses', c.slug)}>
-              <div className="row cc-top">
-                <span className="cc-icon" aria-hidden="true"><Icon name={c.builtin ? 'award' : 'book'} /></span>
-                {c.builtin && <Badge tone="accent">Course 1</Badge>}
-                {c.status !== 'published' && <Badge tone={STATUS_TONE[c.status]}>{STATUS_LABEL[c.status]}</Badge>}
-              </div>
-              <h3>{c.title}</h3>
-              <p className="muted">{c.summary || 'No summary yet.'}</p>
-              <div className="cc-meta muted">
-                {c.builtin ? 'Opens the FDE dashboard' : `${c.lessons ?? 0} lesson${c.lessons === 1 ? '' : 's'}${c.questions ? `, quiz of ${c.questions}` : ''}`}
-              </div>
-              <div className="cc-prog"><Progress value={pct} tone={pct === 100 ? 'ok' : undefined} /><span>{pct === 100 ? 'Done' : pct ? `${pct}%` : 'Not started'}</span></div>
-            </a>
-          );
-        })}
-      </div>
+      {hero && (
+        <a className="continuecard" href={hero.href}>
+          <span className="cc-eyebrow">{inProgress.length ? 'Continue where you left off' : 'Suggested first course'}</span>
+          <span className="cc-title">{hero.title}</span>
+          <span className="cc-step">{hero.step}</span>
+          <span className="cc-foot">
+            <span className="cc-bar"><Progress value={hero.pct} /></span>
+            <span className="cc-pct">{hero.pct}%</span>
+            <span className="btn primary">{hero.cta}<Icon name="arrow" size={16} /></span>
+          </span>
+        </a>
+      )}
+      {(list.length > 6 || n) && (
+        <div className="row">
+          <input className="input catq" type="search" placeholder="Search courses" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search courses" />
+        </div>
+      )}
+      {res.state === 'loading' && <div className="grid c3"><div className="card skel" /><div className="card skel" /><div className="card skel" /></div>}
+      {section('In progress', inProgress)}
+      {section(inProgress.length || done.length ? 'Not started yet' : 'Courses', fresh, admin ? 'Admins also see drafts and archived courses.' : undefined)}
+      {section('Completed', done)}
       {res.state === 'ok' && shown.length === 0 && <p className="muted">No course matches "{q}".</p>}
     </div>
   );
@@ -307,7 +337,7 @@ export function ProfilePage() {
           <dl className="kv">
             <dt>Role</dt><dd><Badge tone="accent">{ROLE_TEXT[role][0]}</Badge> <span className="muted">{ROLE_TEXT[role][1]}</span></dd>
             <dt>Reports to</dt><dd>{manager ? <>{manager.name} <span className="muted">({manager.email})</span></> : <span className="muted">No manager set</span>}</dd>
-            {role !== 'learner' && <><dt>Direct reports</dt><dd>{reports} {reports > 0 && <a href="#/admin">View team</a>}</dd></>}
+            {role !== 'learner' && <><dt>Direct reports</dt><dd>{reports} {reports > 0 && <a href="#/">View team</a>}</dd></>}
             <dt>Member since</dt><dd>{joined ? new Date(joined).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'Unknown'}</dd>
             <dt>Signs in with</dt><dd>{signIn === 'google' ? 'Google' : 'Email and password'}</dd>
           </dl>

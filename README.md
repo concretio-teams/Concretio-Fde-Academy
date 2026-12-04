@@ -29,11 +29,11 @@ Every account has one role. The server checks it on every admin request, reading
 
 | Role | Can do |
 |---|---|
-| Learner | Take courses, see own progress. Every new account starts here |
-| Manager | Everything a learner can, plus **My team** (`#/admin`): progress of their direct reports only |
-| Admin | Everything, plus the full cohort and **Members and roles** (`#/users`) to set roles and teams |
+| Learner | Take courses, see own progress. Every new account starts here. Home (`#/`) is their courses with one Continue card |
+| Manager | Everything a learner can. Home is the **team dashboard**: who needs attention, progress by course and the latest quiz results of their direct reports. **FDE detail** (`#/admin`) goes module by module |
+| Admin | Everything. Home is the **admin dashboard**: what needs action, course health, teams and recent changes. Also **Teams** (`#/team`), **Members and roles** (`#/users`) and the **Activity log** |
 
-People in `ADMIN_EMAILS` are always admins. An admin cannot remove their own admin role.
+`ADMIN_EMAILS` only bootstraps the first admins: the first time such an account is seen, the admin role is stored on it and logged. From then on every role, theirs included, is changed on Members and roles and applies at once, with no config change and no restart. Nobody can demote or disable themselves, so an admin always remains.
 
 ## Run it locally
 
@@ -45,6 +45,16 @@ npm run dev:full      # web on :5173, API on :3001 (proxied)
 Without `DATABASE_URL` the API stores accounts in `.data/db.json`. That is for local development only.
 `npm run dev` alone starts just the web app; accounts then show as unavailable and progress saves in the browser.
 
+### Demo data (local and staging only)
+
+```
+npm run seed:demo                                    # file store: stop or restart the API afterwards
+docker run -d --name academy-pg -e POSTGRES_PASSWORD=demo -e POSTGRES_DB=academy -p 5433:5432 postgres:16-alpine
+DATABASE_URL=postgres://postgres:demo@localhost:5433/academy npm run seed:demo
+```
+
+Adds a demo admin, three managers with teams, 16 learners, course progress, quiz results, invites and activity, all on `example.com` emails with the password `demo-password-1` (admin `dana.mehta@example.com`, manager `arjun.rao@example.com`, learner `meera.iyer@example.com`). Safe to run again. It refuses to run when `NODE_ENV=production`, on Vercel, Render or Fly, or when `DATABASE_URL` is not on this machine; for a staging database add `-- --allow-remote`.
+
 ## Configuration
 
 | Variable | Required | Purpose |
@@ -54,7 +64,7 @@ Without `DATABASE_URL` the API stores accounts in `.data/db.json`. That is for l
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | for sign in | From a Google Cloud OAuth client of type Web application. See "Google sign in" below. |
 | `APP_URL` | for sign in | Public address, for example `https://concretio-fde-academy.fly.dev`. Locally `http://localhost:5173`. |
 | `ALLOWED_EMAIL_DOMAINS` | recommended | Comma separated, for example `concret.io`. Empty allows any Google account. |
-| `ADMIN_EMAILS` | no | Comma separated emails that are always **admins** and cannot be demoted, so nobody gets locked out. Other admins and managers are set on the **Members and roles** page (`#/users`). Empty means no pinned admins. |
+| `ADMIN_EMAILS` | no | Comma separated emails made **admin** the first time they are seen (bootstrap for a new install). After that their role is managed on **Members and roles** (`#/users`) like everyone else's; changing this list is not needed to promote or demote anyone. |
 | `PGSSL` | no | `disable` if your Postgres has no TLS |
 
 See `.env.example`.

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { roleOf, useAuth, type Role } from '../lib/auth';
 import { Button, PageHead } from '../ui';
 
-interface Person { id: string; name: string; email: string; joined: number; lastActive: number; role: Role; managerId: string | null; pinned: boolean; disabled: boolean }
+interface Person { id: string; name: string; email: string; joined: number; lastActive: number; role: Role; managerId: string | null; disabled: boolean }
 interface Invite { email: string; role: Role; managerId: string | null; invitedBy: string | null; at: number }
 type Tab = 'members' | 'invites' | 'teams' | 'roles';
 
@@ -128,7 +128,7 @@ export function UsersPage() {
   return (
     <div className="admwide">
       <div className="mbrhead">
-        <PageHead title={title}>Who is on the platform, what they can do, and invites still waiting. The one place members are managed.</PageHead>
+        <PageHead title={title}>Who is on the platform, what they can do, and invites still waiting. Role changes apply at once, with no restart.</PageHead>
         <Button variant="primary" onClick={() => setInviting(true)}>Invite members</Button>
       </div>
 
@@ -152,13 +152,13 @@ export function UsersPage() {
               <tbody>
                 {shown.map((p) => {
                   const seen = lastSeen(p.lastActive);
-                  const locked = p.pinned || p.id === auth.user?.id;
+                  const locked = p.id === auth.user?.id; // nobody changes or disables their own account, so an admin always remains
                   return (
                     <tr key={p.id} className={p.disabled ? 'mbroff' : ''}>
                       <td>{who(p)}</td>
                       <td>
                         {locked
-                          ? <span title={p.pinned ? 'Admin through ADMIN_EMAILS' : 'You cannot change your own role'}>{ROLE_LABEL[p.role]}</span>
+                          ? <span title="You cannot change your own role">{ROLE_LABEL[p.role]}</span>
                           : <select className="mbrrole" value={p.role} onChange={(e) => void setRole(p, e.target.value as Role)} aria-label={`Role for ${p.name}`}>
                               <option value="learner">Learner</option><option value="manager">Manager</option><option value="admin">Admin</option>
                             </select>}
