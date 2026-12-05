@@ -1160,3 +1160,21 @@ tr.mbroff .mbrwho b { color: var(--muted); }
 .profgrid > .card { align-content: start; }
 .mycert-name { display: flex; align-items: flex-start; gap: 8px; }
 .mycert-name svg { flex: none; margin-top: 3px; color: var(--accent-ink); }
+
+/* Folding menu groups (Courses, Manage): a header with a count and a chevron, like Hire. */
+.navgroup.fold { margin-bottom: 6px; }
+.navtoggle { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: var(--side-muted); font: inherit; font-size: .64rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; cursor: pointer; text-align: left; }
+.navtoggle:hover { background: var(--side-hover); color: var(--text); }
+.navtoggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.navtoggle-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.navcount { min-width: 20px; height: 18px; padding: 0 6px; display: inline-grid; place-items: center; border-radius: 99px; background: var(--side-hover); color: var(--side-text); font-size: .68rem; letter-spacing: 0; }
+.navtoggle svg { flex: none; transition: transform var(--fast); transform: rotate(-90deg); }
+.navgroup.fold.open .navtoggle svg { transform: none; }
+.navbody { display: grid; gap: 2px; margin-top: 2px; animation: nav-open var(--mid) var(--ease); }
+@keyframes nav-open { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.nav a .navdone { margin-left: auto; flex: none; display: grid; place-items: center; color: var(--ok); }
+.nav a.navmore { color: var(--side-muted); font-size: .82rem; }
+.nav a.navmore:hover { color: var(--text); }
+@media (prefers-reduced-motion: reduce) { .navbody { animation: none; } .navtoggle svg { transition: none; } }
+/* On the icon rail the groups have no header; a thin line keeps them apart. */
+.app.collapsed .navgroup.fold + .navgroup.fold { border-top: 1px solid var(--border); padding-top: 6px; }

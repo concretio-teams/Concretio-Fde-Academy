@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useEffect, useState, type ReactNode } from 'react';
 import { roleOf, useAuth, type Role } from '../lib/auth';
 import { href } from '../lib/router';
 import { actions, useProgress } from '../lib/store';
@@ -7,6 +7,8 @@ import { modKey, setSearchOpen } from './SearchPalette';
 import { ProfileMenu } from './ProfileMenu';
 import { useMenuCourses } from '../pages/Courses';
 import { isFdeRoute } from '../lib/fde';
+import { overall } from '../lib/stats';
+import { coursePct } from '../lib/people';
 
 const BASE = import.meta.env.BASE_URL;
 export const LOGO_FULL = `${BASE}brand/concretio-logo-white.webp`;
@@ -26,6 +28,41 @@ interface Props {
 }
 
 type Link = { to: string; label: string; icon: IconName; title: string; on: boolean };
+
+/** How many courses the menu lists before "View all": the rest are one click away in My courses, which has search. */
+const MENU_COURSES = 5;
+
+// Open or closed, per group, remembered in this browser. Every group starts open.
+const OPEN_KEY = 'nav-groups-closed';
+const readClosed = (): string[] => { try { return JSON.parse(localStorage.getItem(OPEN_KEY) || '[]') as string[]; } catch { return []; } };
+
+/**
+ * A titled group that folds, like the sections of Hire: a header with its count and a chevron. Going to a page in a
+ * folded group opens it, so the highlight is never hidden; it can be folded again. On the icon rail there is no
+ * header to click, so the items always show.
+ */
+function NavGroup({ id, title, count, rail, holdsActive, children }: { id: string; title: string; count: number; rail: boolean; holdsActive: boolean; children: ReactNode }) {
+  const [closed, setClosed] = useState(() => readClosed().includes(id) && !holdsActive);
+  const save = (next: boolean) => {
+    setClosed(next);
+    try { const all = readClosed().filter((x) => x !== id); localStorage.setItem(OPEN_KEY, JSON.stringify(next ? [...all, id] : all)); } catch { /* private mode */ }
+  };
+  useEffect(() => { if (holdsActive && closed) save(false); }, [holdsActive]); // eslint-disable-line react-hooks/exhaustive-deps
+  const open = rail || !closed;
+  const toggle = () => save(!closed);
+  const bodyId = `navgroup-${id}`;
+  return (
+    <div className={`navgroup fold${open ? ' open' : ''}`}>
+      <button type="button" className="navtoggle lbl" onClick={toggle} aria-expanded={open} aria-controls={bodyId}
+        title={open ? `Fold ${title}` : `Show ${title}`}>
+        <span className="navtoggle-name">{title}</span>
+        <span className="navcount">{count}</span>
+        <Icon name="chevronDown" size={14} />
+      </button>
+      {open && <div className="navbody" id={bodyId}>{children}</div>}
+    </div>
+  );
+}
 
 // The menu is the same on every page. A course never expands inside it: the FDE Program has its own bar on its pages.
 // What changes is the role: a learner sees Home and courses, a manager adds the team, an admin adds the admin pages.
@@ -54,8 +91,20 @@ function SidebarView({ active, activeSub, open, collapsed, peeking = false, onTo
   const signedIn = auth.status === 'user' && !!auth.user;
   const inFde = isFdeRoute(active);
   const listed = useMenuCourses(signedIn);
-  const courses = listed.length ? listed : [{ id: 'fde', slug: 'fde', title: 'FDE Program', builtin: true }];
+  const courses = listed.length ? listed : [{ id: 'fde', slug: 'fde', title: 'FDE Program', builtin: true, status: 'published' } as (typeof listed)[number]];
   const { home, manage } = linksFor(role, active, activeSub);
+  const rail = collapsed && !peeking && !open;
+  // In progress first, then not started, then finished; the course you are on always shows, even past the limit.
+  const fdePct = overall(p).pct;
+  const pctOf = (c: (typeof courses)[number]) => (c.builtin ? fdePct : coursePct(c, p.courses[c.id]));
+  const started = (c: (typeof courses)[number]) => (c.builtin ? fdePct > 0 || p.profile.done : !!p.courses[c.id]);
+  const rank = (c: (typeof courses)[number]) => { const v = pctOf(c); return v >= 100 ? 2 : started(c) ? 0 : 1; };
+  const isOn = (c: (typeof courses)[number]) => (c.builtin ? inFde : active === 'courses' && activeSub === c.slug);
+  const ordered = courses.map((c, i) => ({ c, i })).sort((a, b) => rank(a.c) - rank(b.c) || a.i - b.i).map((x) => x.c);
+  const shown = ordered.slice(0, MENU_COURSES);
+  const current = ordered.find(isOn);
+  if (current && !shown.includes(current)) shown.push(current);
+  const hidden = ordered.length - shown.length;
   const link = (l: Link) => (
     <a key={l.to} href={l.to} className={l.on ? 'active' : ''} title={l.title} aria-current={l.on ? 'page' : undefined}>
       <Icon name={l.icon} /><span className="lbl">{l.label}</span>
@@ -82,22 +131,27 @@ function SidebarView({ active, activeSub, open, collapsed, peeking = false, onTo
 
       <nav className="nav" aria-label="Pages">
         <div className="navgroup">{home.map(link)}</div>
-        <div className="navgroup">
-          <div className="navhead lbl">Courses</div>
-          {courses.map((c) => {
-            const on = c.builtin ? inFde : active === 'courses' && activeSub === c.slug;
+        <NavGroup id="courses" title="Courses" count={courses.length} rail={rail} holdsActive={!!current}>
+          {shown.map((c) => {
+            const on = isOn(c);
+            const v = pctOf(c);
             return (
-              <a key={c.id} href={c.builtin ? '#/fde' : href('courses', c.slug)} className={on ? 'active' : ''} title={c.title} aria-current={on ? 'page' : undefined}>
+              <a key={c.id} href={c.builtin ? '#/fde' : href('courses', c.slug)} className={on ? 'active' : ''} title={`${c.title}${v ? `, ${v}% done` : ''}`} aria-current={on ? 'page' : undefined}>
                 <Icon name={c.builtin ? 'award' : 'book'} /><span className="lbl">{c.builtin ? 'FDE Program' : shortTitle(c.title)}</span>
+                {v >= 100 && <span className="navdone lbl" aria-label="finished"><Icon name="check" size={13} /></span>}
               </a>
             );
           })}
-        </div>
+          {hidden > 0 && (
+            <a href="#/courses" className={`navmore${active === 'courses' && !activeSub && role === 'learner' ? ' active' : ''}`} title="Every course, with search">
+              <Icon name="more" /><span className="lbl">View all {courses.length} courses</span>
+            </a>
+          )}
+        </NavGroup>
         {manage.length > 0 && (
-          <div className="navgroup">
-            <div className="navhead lbl">{role === 'admin' ? 'Manage' : 'My team'}</div>
+          <NavGroup id="manage" title={role === 'admin' ? 'Manage' : 'My team'} count={manage.length} rail={rail} holdsActive={manage.some((l) => l.on)}>
             {manage.map(link)}
-          </div>
+          </NavGroup>
         )}
       </nav>
 
