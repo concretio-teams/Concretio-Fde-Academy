@@ -23,6 +23,9 @@ export function LoginPage() {
   useEffect(() => {
     fetch('/api/auth/config', { credentials: 'same-origin' }).then((r) => r.json()).then((c) => setGoogleOn(!!c.google)).catch(() => setGoogleOn(false));
   }, []);
+  // Signing in from #/login (a bookmark or the sign in link) goes straight to Home, not to this account card.
+  const signedIn = auth.status === 'user' && !!auth.user;
+  useEffect(() => { if (signedIn) window.location.replace(`${window.location.pathname}${window.location.search}#/`); }, [signedIn]);
 
   if (auth.status === 'user' && auth.user) {
     return (

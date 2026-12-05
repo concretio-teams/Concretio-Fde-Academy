@@ -165,14 +165,14 @@ export function UsersPage() {
                   return (
                     <tr key={p.id} className={p.disabled ? 'mbroff' : ''}>
                       <td>{who(p)}</td>
-                      <td>
+                      <td data-label="Role">
                         {locked
                           ? <span title="You cannot change your own role">{ROLE_LABEL[p.role]}</span>
                           : <select className="mbrrole" value={p.role} onChange={(e) => void setRole(p, e.target.value as Role)} aria-label={`Role for ${p.name}`}>
                               <option value="learner">Learner</option><option value="manager">Manager</option><option value="admin">Admin</option>
                             </select>}
                       </td>
-                      <td>
+                      <td data-label="Status">
                         {p.disabled ? <span className="mbrstatus off">Disabled</span>
                           : p.lockedUntil ? <span className="mbrstatus lock" title={`Locked until ${new Date(p.lockedUntil).toLocaleString()}`}>Locked</span>
                           : <span className="mbrstatus on">Active</span>}
@@ -184,8 +184,8 @@ export function UsersPage() {
                           </span>
                         )}
                       </td>
-                      <td className={seen.old ? 'mbrold' : ''}>{seen.text}</td>
-                      <td>{dateOf(p.joined)}</td>
+                      <td data-label="Last active" className={seen.old ? 'mbrold' : ''}>{seen.text}</td>
+                      <td data-label="Joined">{dateOf(p.joined)}</td>
                     </tr>
                   );
                 })}
@@ -205,10 +205,10 @@ export function UsersPage() {
               {invites.map((i) => (
                 <tr key={i.email}>
                   <td><div className="mbrwho"><span className="mbravatar" aria-hidden="true">{i.email[0]!.toUpperCase()}</span><span><b>{i.email}</b><small>Not signed in yet</small></span></div></td>
-                  <td>{ROLE_LABEL[i.role]}</td>
-                  <td>{i.managerId ? byId.get(i.managerId)?.name ?? 'Unknown' : <span className="muted">No manager</span>}</td>
-                  <td>{dateOf(i.at)}<small className="muted" style={{ display: 'block' }}>by {i.invitedBy ? byId.get(i.invitedBy)?.name ?? 'Unknown' : 'Unknown'}</small></td>
-                  <td><button type="button" className="admlink" onClick={() => copyLink(i.email)}>Copy link</button> <button type="button" className="admlink mbrdanger" onClick={() => void cancelInvite(i.email)}>Cancel</button></td>
+                  <td data-label="Role">{ROLE_LABEL[i.role]}</td>
+                  <td data-label="Reports to">{i.managerId ? byId.get(i.managerId)?.name ?? 'Unknown' : <span className="muted">No manager</span>}</td>
+                  <td data-label="Invited">{dateOf(i.at)}<small className="muted" style={{ display: 'block' }}>by {i.invitedBy ? byId.get(i.invitedBy)?.name ?? 'Unknown' : 'Unknown'}</small></td>
+                  <td data-label="Actions"><button type="button" className="admlink" onClick={() => copyLink(i.email)}>Copy link</button> <button type="button" className="admlink mbrdanger" onClick={() => void cancelInvite(i.email)}>Cancel</button></td>
                 </tr>
               ))}
             </tbody>
@@ -228,15 +228,15 @@ export function UsersPage() {
                 return (
                   <tr key={p.id}>
                     <td>{who(p)}</td>
-                    <td>{ROLE_LABEL[p.role]}</td>
-                    <td>
+                    <td data-label="Role">{ROLE_LABEL[p.role]}</td>
+                    <td data-label="Reports to">
                       <select className="mbrrole" value={p.managerId ?? ''} onChange={(e) => void setManager(p, e.target.value || null)} aria-label={`Manager for ${p.name}`}>
                         <option value="">No manager</option>
                         {managers.filter((m) => m.id !== p.id).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                         {p.managerId && !managers.some((m) => m.id === p.managerId) && <option value={p.managerId}>{byId.get(p.managerId)?.name ?? 'Unknown'} (not a manager)</option>}
                       </select>
                     </td>
-                    <td>{p.role === 'learner' ? <span className="muted">None</span> : reports}</td>
+                    <td data-label="Direct reports">{p.role === 'learner' ? <span className="muted">None</span> : reports}</td>
                   </tr>
                 );
               })}

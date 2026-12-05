@@ -104,6 +104,7 @@ function MeView() {
 
 /* ---------------- My team and Organisation ---------------- */
 function PeopleView({ org }: { org: boolean }) {
+  const me = useAuth().user;
   const cohort = useApi('/api/admin/cohort', (j) => (j.learners ?? []) as CohortRow[]);
   const courses = useApi('/api/courses', (j) => ((j.courses ?? []) as CourseCard[]).filter((c) => c.status === 'published'));
   const times = useApi(`/api/insights/people?today=${localDay()}`, (j) => (j.people ?? []) as PersonTime[]);
@@ -124,7 +125,9 @@ function PeopleView({ org }: { org: boolean }) {
   const activeWeek = people.filter((p) => Date.now() - lastActive(p) < 7 * 86_400_000).length;
 
   const exportCsv = () => {
+    // A manager's list holds only their reports, so add the manager too: otherwise the Manager column is empty.
     const managers = new Map(cohort.state === 'ok' ? cohort.data.map((r) => [r.id, r.name]) : []);
+    if (me && !managers.has(me.id)) managers.set(me.id, me.name);
     const rows: (string | number | null)[][] = [['Name', 'Email', 'Manager', 'Course', 'Percent complete', 'Status', 'Minutes on this course', 'Minutes this week (all courses)', 'Last active']];
     for (const p of people) {
       const t = time.get(p.id);
