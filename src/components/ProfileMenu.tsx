@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { syncLabel } from '../pages/Login';
+import { createPortal } from 'react-dom';
+import { useSearchOpen } from './SearchPalette';
 import { roleOf, signOut, useAuth } from '../lib/auth';
 import { actions, useProgress } from '../lib/store';
 import { Icon } from '../ui/icons';
@@ -18,6 +19,8 @@ export function ProfileMenu({ onHelp }: { onHelp: () => void }) {
   const btn = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const dark = p.theme === 'dark';
+  const searching = useSearchOpen();
+  useEffect(() => { if (searching) setOpen(false); }, [searching]);
 
   useEffect(() => {
     if (!open) return;
@@ -52,12 +55,14 @@ export function ProfileMenu({ onHelp }: { onHelp: () => void }) {
 
   return (
     <>
-      <button ref={btn} type="button" className="account profbtn" onClick={toggle} aria-haspopup="menu" aria-expanded={open} title={`${u.email}: ${syncLabel(auth)}`}>
+      <button ref={btn} type="button" className="account profbtn" onClick={toggle} aria-haspopup="menu" aria-expanded={open} title={`${u.name}, ${u.email}`}>
         <span className="avatar">{(u.name || u.email)[0]!.toUpperCase()}</span>
-        <span className="lbl"><b>{u.name}</b><small className={auth.sync === 'error' ? 'warnText' : ''}>{syncLabel(auth)}</small></span>
+        {/* The role, not "Saved to your account": saving is silent and only shows up here when it is slow or fails. */}
+        <span className="lbl"><b>{u.name}</b><small className={auth.sync === 'error' ? 'warnText' : ''}>{auth.sync === 'error' ? 'Not saved, retrying' : auth.sync === 'saving' ? 'Saving...' : ROLE_LABEL[roleOf(u)]}</small></span>
         <span className="lbl profchev" aria-hidden="true">⌃</span>
       </button>
-      {open && (
+      {/* In a portal: the sidebar clips and contains fixed children, which cut the menu at its edge. */}
+      {open && createPortal(
         <div ref={menu} className="profmenu" role="menu" aria-label="Account menu" style={{ left: pos.left, bottom: pos.bottom }}>
           <div className="profhead">
             <b>{u.name}</b>
@@ -65,7 +70,6 @@ export function ProfileMenu({ onHelp }: { onHelp: () => void }) {
             <span className="profrole">{ROLE_LABEL[roleOf(u)]}</span>
           </div>
           <a role="menuitem" href="#/profile" onClick={() => setOpen(false)}><Icon name="users" size={16} />My profile</a>
-          <a role="menuitem" href="#/login" onClick={() => setOpen(false)}><Icon name="pencil" size={16} />Account and sync</a>
           <button type="button" role="menuitem" onClick={() => { setOpen(false); onHelp(); }}><Icon name="keyboard" size={16} />Keyboard shortcuts</button>
           <button type="button" role="menuitemcheckbox" aria-checked={dark} onClick={() => actions.setTheme(dark ? 'light' : 'dark')}>
             <Icon name="moon" size={16} />Dark theme<span className={`profswitch${dark ? ' on' : ''}`} aria-hidden="true"><i /></span>
@@ -73,7 +77,8 @@ export function ProfileMenu({ onHelp }: { onHelp: () => void }) {
           <hr />
           <button type="button" role="menuitem" onClick={() => void out('/login')}><Icon name="users" size={16} />Switch account</button>
           <button type="button" role="menuitem" className="profout" onClick={() => void out('/')}><Icon name="login" size={16} />Sign out</button>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

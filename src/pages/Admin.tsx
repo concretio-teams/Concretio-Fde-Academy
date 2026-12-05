@@ -154,7 +154,7 @@ export function AdminPage() {
 
   return (
     <div className="admwide">
-      <PageHead kicker={team ? 'Manager' : 'Admin'} title={title}>{team
+      <PageHead kicker="Manage" title={title}>{team
         ? 'FDE Program progress of your direct reports, module by module. Click a row for the full detail.'
         : 'FDE Program progress of every learner, module by module. Filter, export, and click a row for the full detail.'}</PageHead>
       {team && table.length === 0 && <div className="admempty">No one reports to you yet. An admin sets who reports to you on the Teams tab of Members and roles.</div>}

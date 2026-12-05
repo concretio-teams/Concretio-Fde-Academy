@@ -137,7 +137,7 @@ export function UsersPage() {
   return (
     <div className="admwide">
       <div className="mbrhead">
-        <PageHead title={title}>Who is on the platform, what they can do, and invites still waiting. Role changes apply at once, with no restart.</PageHead>
+        <PageHead kicker="Manage" title={title}>Who is on the platform, what they can do, and invites still waiting. Role changes apply at once, with no restart.</PageHead>
         <Button variant="primary" onClick={() => setInviting(true)}>Invite members</Button>
       </div>
 

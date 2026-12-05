@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { roleOf, useAuth, type Role } from '../lib/auth';
 import { Icon } from '../ui/icons';
+import { useSearchOpen } from './SearchPalette';
 
 interface Note { id: string; text: string; link: string | null; at: number; read: boolean }
 
@@ -31,6 +32,9 @@ export function NotificationBell({ className = '' }: { className?: string }) {
   const [notes, setNotes] = useState<Note[]>([]);
   const [unread, setUnread] = useState(0);
   const box = useRef<HTMLDivElement>(null);
+  // Search opens over the page; a panel left open would sit on top of it.
+  const searching = useSearchOpen();
+  useEffect(() => { if (searching) setOpen(false); }, [searching]);
 
   const load = () => {
     fetch('/api/notifications', { credentials: 'same-origin' })

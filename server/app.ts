@@ -756,7 +756,7 @@ export function createApp(opts: { google?: GoogleClient; mailer?: Mailer } = {})
       const gone = people.filter((u) => had.has(u.id));
       for (const u of gone) await store.deleteDue(u.id, c.id);
       await notify(gone.map((u) => ({ userId: u.id, text: `${me.name} removed the due date for ${courseName(c)}.`, link: courseLink(c) })));
-      if (gone.length) await logActivity(me.id, `${me.name} removed the due date of ${c.title} for ${what} (${gone.length} ${gone.length === 1 ? 'person' : 'people'})`);
+      if (gone.length) await logActivity(me.id, `${me.name} removed the due date of ${courseName(c)} for ${what} (${gone.length} ${gone.length === 1 ? 'person' : 'people'})`);
       return res.json({ ok: true, count: gone.length });
     }
     // The same date again keeps the reminders already sent; a new date starts them over.
@@ -764,7 +764,7 @@ export function createApp(opts: { google?: GoogleClient; mailer?: Mailer } = {})
     await store.putDue(list);
     const changed = people.filter((u) => had.get(u.id)?.due !== due);
     await notify(changed.map((u) => ({ userId: u.id, text: `${me.name} set a due date: finish ${courseName(c)} by ${longDay(due)}.`, link: courseLink(c) })));
-    await logActivity(me.id, `${me.name} set the due date of ${c.title} to ${due} for ${what} (${people.length} ${people.length === 1 ? 'person' : 'people'})`);
+    await logActivity(me.id, `${me.name} set the due date of ${courseName(c)} to ${due} for ${what} (${people.length} ${people.length === 1 ? 'person' : 'people'})`);
     res.json({ ok: true, count: people.length });
   }));
 

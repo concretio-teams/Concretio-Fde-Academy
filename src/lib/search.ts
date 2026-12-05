@@ -1,5 +1,6 @@
 import { allAssignments, allExercises, allLessons, conceptMap, modules, resources } from '../content';
 import { href } from './router';
+import type { Role } from './auth';
 
 export type ResultKind = 'Page' | 'Lesson' | 'Concept' | 'Exercise' | 'Assignment' | 'Resource' | 'Module';
 export interface Entry {
@@ -7,6 +8,7 @@ export interface Entry {
   text: string; // lowercase searchable body
   go?: string; // hash href
   concept?: string; // concept id to open in the drawer
+  roles?: Role[]; // only these roles find it (pages of other roles are refused anyway)
 }
 
 const strip = (s: string) => s.replace(/\*\*|`|\[\[([^\]|]*\|)?([^\]]*)\]\]/g, '$2').replace(/\s+/g, ' ');
@@ -42,10 +44,31 @@ export const PAGES: [string, string, string][] = [
   ['progress', 'My progress', 'Skills, scores and history'],
 ];
 
+// Pages for managers and admins, in the order they matter to them.
+const STAFF_PAGES: [string, string, string, Role[]][] = [
+  ['insights', 'Insights', 'Your insights, your team or the whole organisation', ['admin', 'manager']],
+  ['users', 'Members and roles', 'Members, roles, invites, teams, unlock and reset links', ['admin']],
+  ['team', 'Teams', 'Every team: who needs attention and progress by course', ['admin']],
+  ['due', 'Due dates', 'Set when a course should be finished, with reminders', ['admin', 'manager']],
+  ['build', 'Course builder', 'Create, edit, publish and archive courses', ['admin']],
+  ['certificates', 'Certificates', 'Every certificate issued, with revoke', ['admin']],
+  ['activity', 'Activity log', 'Who changed what', ['admin']],
+  ['admin', 'FDE detail', 'FDE Program progress, module by module', ['admin', 'manager']],
+];
+
+/** The Jump to list: Home, then the pages of this role, then everyone's own learning pages. */
+export function pagesFor(role: Role): [string, string, string][] {
+  const home: [string, string, string] = ['', 'Home', role === 'admin' ? 'Admin dashboard: what needs action and recent changes' : role === 'manager' ? 'Team dashboard: who needs attention' : 'Your courses and what to do next'];
+  const staff = STAFF_PAGES.filter(([, , , r]) => r.includes(role)).map(([k, t, s]) => [k, t, s] as [string, string, string]);
+  const own = PAGES.slice(1).filter(([k]) => role === 'learner' || k !== 'insights');
+  return [home, ...staff, ...own];
+}
+
 export function buildIndex(): Entry[] {
   if (index) return index;
   const e: Entry[] = [];
   for (const [k, title, sub] of PAGES) e.push({ id: 'page-' + k, kind: 'Page', title, sub, text: (title + ' ' + sub).toLowerCase(), go: k ? href(k) : '#/' });
+  for (const [k, title, sub, roles] of STAFF_PAGES) e.push({ id: 'staff-' + k, kind: 'Page', title, sub, text: (title + ' ' + sub).toLowerCase(), go: href(k), roles });
   for (const m of modules) e.push({ id: m.id, kind: 'Module', title: `Module ${m.number}: ${m.title}`, sub: m.tagline, text: bodyOf([m.tagline, m.outcomes, m.skills]), go: href('path') });
   for (const { lesson, module } of allLessons)
     e.push({ id: lesson.id, kind: 'Lesson', title: lesson.title, sub: `Module ${module.number}, ${lesson.minutes} min`, text: bodyOf([lesson.objectives, lesson.blocks]), go: href('lesson', lesson.id) });
@@ -62,11 +85,12 @@ export function buildIndex(): Entry[] {
 
 const KIND_WEIGHT: Record<ResultKind, number> = { Page: 6, Module: 5, Lesson: 4, Concept: 4, Exercise: 2, Assignment: 2, Resource: 1 };
 
-export function search(query: string, limit = 14): Entry[] {
+export function search(query: string, role: Role = 'learner', limit = 14): Entry[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return [];
   const scored: { e: Entry; s: number }[] = [];
   for (const e of buildIndex()) {
+    if (e.roles && !e.roles.includes(role)) continue;
     const t = e.title.toLowerCase();
     let s = 0, miss = false;
     for (const w of words) {

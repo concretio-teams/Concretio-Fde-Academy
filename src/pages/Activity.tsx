@@ -39,7 +39,7 @@ export function ActivityPage() {
 
   return (
     <div className="admwide">
-      <PageHead kicker="Admin" title={title}>Who changed roles, teams, invites and account status, and who joined. Newest first.</PageHead>
+      <PageHead kicker="Manage" title={title}>Who changed roles, teams, invites and account status, and who joined. Newest first.</PageHead>
       <div className="admbar">
         <input type="text" placeholder="Search the log" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search the activity log" />
         <span className="admspacer" />

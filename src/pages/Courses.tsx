@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { FDE_COURSE, type Course } from '../../shared/courses';
 import type { CourseProgress } from '../../shared/progress';
 import { useApi } from '../lib/api';
-import { roleOf, useAuth, type AuthUser } from '../lib/auth';
+import { roleOf, signOut, useAuth, type AuthUser } from '../lib/auth';
 import { coursePct, fdeLastAt, shortTitle, type CourseCard } from '../lib/people';
 import { href } from '../lib/router';
 import { nextAction, overall } from '../lib/stats';
@@ -356,7 +356,7 @@ export function ProfilePage() {
   return (
     <div className="stack">
       <PageHead kicker="My profile" title={u.name} />
-      <div className="grid c2">
+      <div className="grid c2 profgrid">
         <div className="card stack profcard">
           <div className="row"><span className="avatar big" aria-hidden="true">{(u.name || u.email)[0]!.toUpperCase()}</span><div><b>{u.name}</b><div className="muted">{u.email}</div></div></div>
           <dl className="kv">
@@ -366,7 +366,7 @@ export function ProfilePage() {
             <dt>Member since</dt><dd>{joined ? new Date(joined).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'Unknown'}</dd>
             <dt>Signs in with</dt><dd>{signIn === 'google' ? 'Google' : 'Email and password'}</dd>
           </dl>
-          <div className="row"><LinkButton href="#/login" size="sm">Account, sync and sign out</LinkButton><LinkButton href="#/setup" size="sm">My plan and answers</LinkButton></div>
+          <div className="row"><Button size="sm" onClick={() => { void signOut().then(() => { window.location.hash = '/'; }); }}>Sign out</Button><LinkButton href="#/setup" size="sm">My plan and answers</LinkButton></div>
           <p className="muted small">Only an admin can change your role or manager.</p>
         </div>
         <div className="card stack">
@@ -387,8 +387,8 @@ export function ProfilePage() {
           <b>My certificates</b>
           {certs.state === 'ok' && certs.data.length === 0 && <span className="muted">None yet. Finish every lesson of a course and pass its quiz to earn one.</span>}
           {certs.state === 'ok' && certs.data.map((c) => (
-            <a key={c.id} className="mycourse" href={c.courseId === FDE_COURSE.id ? href('certificate', 'final') : c.slug ? href('courses', c.slug, 'certificate') : href('verify', c.id)}>
-              <span><Icon name="award" size={16} /> {c.course}</span>
+            <a key={c.id} className="mycourse mycert" href={c.courseId === FDE_COURSE.id ? href('certificate', 'final') : c.slug ? href('courses', c.slug, 'certificate') : href('verify', c.id)}>
+              <span className="mycert-name"><Icon name="award" size={16} /> {c.course}</span>
               <span className="row small"><span className="certcode">{c.id}</span>{c.status === 'revoked' && <Badge tone="warn">Revoked</Badge>}</span>
             </a>
           ))}

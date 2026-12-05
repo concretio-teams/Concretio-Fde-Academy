@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { PAGES, search, type Entry } from '../lib/search';
+import { pagesFor, search, type Entry } from '../lib/search';
+import { roleOf, useAuth } from '../lib/auth';
+import { Icon } from '../ui/icons';
 import { href } from '../lib/router';
 import { showConcept } from '../ui';
 
@@ -11,10 +13,11 @@ export const useSearchOpen = () => useSyncExternalStore((cb) => { subs.add(cb); 
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 export const modKey = isMac ? '⌘' : 'Ctrl';
 
-const KIND_ICON: Record<string, string> = { Page: '◧', Module: '▤', Lesson: '▸', Concept: '◆', Exercise: '▶', Assignment: '✎', Resource: '↗' };
+const KIND_ICON: Record<string, string> = { Page: 'arrow', Module: 'layers', Lesson: 'book', Concept: 'help', Exercise: 'play', Assignment: 'pencil', Resource: 'list' };
 
 export function SearchPalette() {
   const isOpen = useSearchOpen();
+  const role = roleOf(useAuth().user);
   const [q, setQ] = useState('');
   const [i, setI] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -22,9 +25,9 @@ export function SearchPalette() {
 
   const results: Entry[] = useMemo(() => {
     if (!isOpen) return [];
-    if (!q.trim()) return PAGES.map(([k, title, sub]) => ({ id: 'p' + k, kind: 'Page' as const, title, sub, text: '', go: k ? href(k) : '#/' }));
-    return search(q);
-  }, [q, isOpen]);
+    if (!q.trim()) return pagesFor(role).map(([k, title, sub]) => ({ id: 'p' + k, kind: 'Page' as const, title, sub, text: '', go: k ? href(k) : '#/' }));
+    return search(q, role);
+  }, [q, isOpen, role]);
 
   useEffect(() => { if (isOpen) { setQ(''); setI(0); setTimeout(() => inputRef.current?.focus(), 0); } }, [isOpen]);
   useEffect(() => { setI(0); }, [q]);
@@ -58,7 +61,7 @@ export function SearchPalette() {
           {!q.trim() && <div className="grp">Jump to</div>}
           {results.map((e, k) => (
             <button key={e.id} id={'sr-' + e.id} role="option" aria-selected={k === i} className={`res ${k === i ? 'on' : ''}`} onMouseEnter={() => setI(k)} onClick={() => choose(e)}>
-              <span className="ic">{KIND_ICON[e.kind]}</span>
+              <span className="ic" aria-hidden="true"><Icon name={KIND_ICON[e.kind] ?? 'arrow'} size={16} /></span>
               <span className="tx"><b>{e.title}</b><small>{e.sub}</small></span>
               <span className="badge">{e.kind}</span>
             </button>

@@ -227,7 +227,7 @@ export function TeamPage({ home = false, teamId }: { home?: boolean; teamId?: st
   return (
     <div className="stack page-gap dash">
       <div className="dash-head">
-        <PageHead kicker={admin ? 'Admin' : 'Team dashboard'} title={title}>
+        <PageHead kicker={admin ? 'Manage' : 'Team dashboard'} title={title}>
           {admin ? 'Every team at a glance: who needs a nudge, and how each person is doing in each course.' : `${people.filter((p) => !p.disabled).length} people report to you. Start with the ones who need attention.`}
         </PageHead>
         {admin && (
